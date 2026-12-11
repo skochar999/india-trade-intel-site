@@ -1,0 +1,11 @@
+{
+ "v": 1,
+ "kdf": "PBKDF2",
+ "hash": "SHA-256",
+ "iterations": 600000,
+ "salt": "1vieY+UtxyXGDTc0oArd4Q==",
+ "cipher": "AES-256-GCM",
+ "aad_prefix": "fta-intel/v1:",
+ "manifest": "data/manifest.bin",
+ "build_id": "20261211T172923Z-85ba5b"
+}
