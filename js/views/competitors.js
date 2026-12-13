@@ -10,7 +10,7 @@ export async function render(host) {
   const body = host.querySelector('#i-body');
   if (!D.has('intl_competitors')) {
     body.innerHTML = `${progress('Competitor company database', `intl_competitors has ${int(D.rowsOf('intl_competitors'))} rows; competitor_costs ${int(D.rowsOf('competitor_costs'))}. Profiles (capacity, costs, tariff advantages, financials, customers) are collected in the company-research phase.`)}
-      <section class="card" style="margin-top:12px"><h2>Available now: competitor countries</h2><p class="small">Country-level competition by product and market (shares, unit values, relative duties) is live in <a href="#/rivals">H. Competitor countries</a> and in the supplier tables of <a href="#/product">D</a>.</p></section>`;
+      <section class="card" style="margin-top:12px"><h2>Available now: competitor countries</h2><p class="small">Country-level competition by product and market (shares, unit values, relative duties) is live in <a href="#/rivals">India vs rival countries</a> and in the supplier tables of <a href="#/product">Products</a>.</p></section>`;
     return;
   }
   const rows = await D.q(`select * from intl_competitors order by revenue_usd desc nulls last`);

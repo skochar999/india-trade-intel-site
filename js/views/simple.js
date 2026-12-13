@@ -1,0 +1,161 @@
+// Shared pieces of the simple top layer (home, deals, companies, company card): plain-language formatters,
+// deal status wording, confidence badges and the company row list with its "Model this" checkbox.
+// Technical labels (scenario ids, model versions) live only in tooltips here.
+import * as D from '../data.js';
+import { esc, isNum } from '../ui.js';
+import { shortlist } from '../store.js';
+
+export const MODEL_NOTE = 'Model estimate, first pass (exposure model exp-fp-v0.1 on opportunity engine opp-v1.0). Most likely scenario = probability-weighted US outcome (S1_PW). Not yet a full 5-year model.';
+export const DEAL_SHORT = { in_eu_fta: 'EU', in_uk_ceta: 'UK', in_can_cepa: 'Canada', in_efta_tepa: 'EFTA', in_omn_cepa: 'Oman', in_nz_fta: 'NZ', in_aus_ecta: 'Australia', in_uae_cepa: 'UAE', us_scenarios: 'US tariffs', in_us_bta: 'US tariffs' };
+export const DEAL_ORDER = ['in_eu_fta', 'in_uk_ceta', 'in_can_cepa', 'in_efta_tepa', 'in_omn_cepa', 'in_nz_fta', 'in_aus_ecta', 'in_uae_cepa', 'us_scenarios'];
+/** agreement id -> deal page id (the US agreement maps to the US tariff page) */
+export const dealOfAgreement = (ag) => (ag === 'in_us_bta' ? 'us_scenarios' : DEAL_ORDER.includes(ag) ? ag : null);
+
+const MON = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+/** '2026-07-15' -> '15 Jul 2026'; '2027-04' -> 'Apr 2027' */
+export function dLong(s) {
+  if (!s) return '';
+  const m = String(s).match(/^(\d{4})-(\d{2})(?:-(\d{2}))?/);
+  if (!m) return esc(s);
+  return m[3] ? `${+m[3]} ${MON[+m[2] - 1]} ${m[1]}` : `${MON[+m[2] - 1]} ${m[1]}`;
+}
+export const today = () => new Date().toISOString().slice(0, 10);
+
+const inr = (d) => new Intl.NumberFormat('en-IN', { minimumFractionDigits: d, maximumFractionDigits: d });
+const en = (d) => new Intl.NumberFormat('en-US', { minimumFractionDigits: d, maximumFractionDigits: d });
+const MINUS = '−';
+/** sign: true = always signed (+/−); false = magnitude only (the sentence carries the direction) */
+const sgn = (v, sign) => (!sign ? '' : v < 0 ? MINUS : v > 0 ? '+' : '');
+export const NONE = '<span class="none" title="Not available: no data (not zero)">–</span>';
+
+/** ₹ crore: 1 decimal below 100, none above. */
+export function rs(v, { sign = true } = {}) {
+  if (!isNum(v)) return NONE;
+  const a = Math.abs(v);
+  const r = a < 100 ? +a.toFixed(1) : Math.round(a);
+  if (r === 0) return '₹0 cr';
+  return `${sgn(v, sign)}₹${inr(a < 100 ? 1 : 0).format(r)} cr`;
+}
+/** value already in percent units */
+export function pc(v, { sign = true } = {}) {
+  if (!isNum(v)) return NONE;
+  const a = Math.abs(v);
+  if (a > 0 && a < 0.05) return `${sgn(v, sign)}&lt;0.1%`;
+  return `${sgn(+v.toFixed(1), sign)}${en(1).format(a)}%`;
+}
+/** USD: $1.05 bn / $139m / $8.6m */
+export function usdS(v, { sign = true } = {}) {
+  if (!isNum(v)) return NONE;
+  const a = Math.abs(v), s = sgn(v, sign);
+  if (a >= 1e9) return `${s}$${en(a >= 1e10 ? 1 : 2).format(a / 1e9)} bn`;
+  if (a >= 1e6) return `${s}$${en(a >= 1e8 ? 0 : 1).format(a / 1e6)}m`;
+  if (a >= 1e3) return `${s}$${en(0).format(a / 1e3)}k`;
+  return `${s}$${en(0).format(a)}`;
+}
+export const est = (why = MODEL_NOTE) => `<abbr class="est-tag" title="${esc(why)}">est.</abbr>`;
+export const tone = (v) => (!isNum(v) || Math.abs(v) < 1e-9 ? '' : v > 0 ? 'gain' : 'loss');
+
+// ---------------------------------------------------------------- deal status in plain words
+/** stage on the rail: 1 talks, 2 concluded, 3 signed, 4 in force */
+export function dealStage(d) {
+  if (d.in_force || d.status === 'operational') return 4;
+  if (d.signed) return 3;
+  if (d.status === 'negotiations_concluded') return 2;
+  return 1;
+}
+export function dealStatusText(d, signingDate) {
+  const st = dealStage(d);
+  if (st === 4) return `In force since ${dLong(d.in_force)}`;
+  if (st === 3) return `Signed ${dLong(d.signed)}, not yet in force`;
+  if (st === 2) {
+    if (signingDate) return `Concluded; signing ${dLong(signingDate)}`;
+    return `Concluded, not signed${d.working_eif ? `: expected ${String(d.working_eif).slice(0, 4)}` : ''}`;
+  }
+  return d.deal_id === 'us_scenarios' ? 'Talks under way; no deal yet' : 'Under negotiation';
+}
+export function dealOddsText(d) {
+  if (dealStage(d) === 4) return 'Tariff cuts already applying';
+  if (!isNum(d.p24)) return 'Odds not assessed';
+  const p = Math.round(d.p24 * 100 / 5) * 5;
+  return d.deal_id === 'us_scenarios' ? `~${p}% chance of a US deal within 2 years` : `~${p}% likely in force within 2 years`;
+}
+export function dealHeadline(d) {
+  if (d.deal_id === 'us_scenarios') return { value: usdS(d.headline_usd), cls: tone(d.headline_usd), label: 'exports lost to cheaper rivals by FY31' };
+  return { value: usdS(d.headline_usd), cls: tone(d.headline_usd), label: dealStage(d) === 4 ? 'more exports still to come by FY31' : 'extra exports by FY31' };
+}
+const RAIL = ['Talks', 'Concluded', 'Signed', 'In force'];
+export function rail(d) {
+  const st = dealStage(d);
+  return `<ol class="rail" aria-label="Stage: ${RAIL[st - 1]}">${RAIL.map((x, i) => `<li class="${i < st ? 'done' : ''}${i === st - 1 ? ' now' : ''}"><span>${x}</span></li>`).join('')}</ol>`;
+}
+/** next exact-dated signing milestone per agreement (for "Signing 16 Dec 2026") */
+export async function signingDates() {
+  if (!D.has('agreement_milestones')) return {};
+  const rows = await D.q(`select agreement_id, min(date)::VARCHAR d from agreement_milestones
+    where kind = 'upcoming' and date is not null and date >= ${D.lit(today())} and (event ilike '%signature%' or event ilike '%signing%') group by 1`);
+  return Object.fromEntries(rows.map((r) => [r.agreement_id, r.d]));
+}
+export async function loadDeals() {
+  if (!D.has('deal_summary')) return [];
+  const rows = await D.q('select * from deal_summary');
+  return DEAL_ORDER.map((id) => rows.find((r) => r.deal_id === id)).filter(Boolean);
+}
+export function dealCard(d, signing, { big = false } = {}) {
+  const h = dealHeadline(d);
+  const name = d.deal_id === 'us_scenarios' ? 'US tariffs' : d.short;
+  return `<a class="deal-card${big ? ' big' : ''}${d.deal_id === 'us_scenarios' ? ' us' : ''}" href="#/deal/${esc(d.deal_id)}">
+    <span class="dc-name">${esc(name)}</span>
+    <span class="dc-status">${esc(dealStatusText(d, signing[d.agreement_id]))}</span>
+    ${rail(d)}
+    <span class="dc-odds">${esc(dealOddsText(d))}</span>
+    <span class="dc-head ${h.cls}" title="${esc(d.deal_id === 'us_scenarios' ? `India's exports lost to rival suppliers, most likely mix of US outcomes. Total change in India's US exports including the drop in US demand: ${usdS(d.us_total_usd).replace(/<[^>]+>/g, '')}.` : dealStage(d) === 4 ? 'Effect still to come beyond what 2024 trade already shows.' : 'If the deal enters into force; not weighted by the odds.')}">${h.value}${est()}</span>
+    <span class="dc-headl">${esc(h.label)}</span>
+    <span class="dc-verdict">${esc(d.verdict || '')}</span>
+  </a>`;
+}
+
+// ---------------------------------------------------------------- confidence
+const CONF_DOTS = { High: 3, Medium: 2, Low: 1 };
+export function conf(level, reason) {
+  const n = CONF_DOTS[level] || 0;
+  return `<span class="conf conf-${(level || 'none').toLowerCase()}" title="${esc(reason || '')}"><i aria-hidden="true">${'●'.repeat(n)}${'○'.repeat(3 - n)}</i>${esc(level || 'n/a')}</span>`;
+}
+export const CONF_HELP = 'High = deep research pass done, or an audited export figure checked against filings. Medium = checked against the latest annual report. Low = first-pass estimate, older research or weak evidence.';
+
+// ---------------------------------------------------------------- "Model this"
+export function slItem(r, from, { why, effect, pctE, pctM } = {}) {
+  const f1 = (v) => (isNum(v) ? (Math.abs(v) < 100 ? v.toFixed(1) : Math.round(v).toString()) : null);
+  const p1 = (v) => (isNum(v) ? `${v.toFixed(1)}%` : null);
+  return {
+    isin: r.isin, name: r.company, nse: r.nse_symbol || '', why: why ?? (r.drivers_gain || r.drivers_risk || r.subsector || ''),
+    effect_cr: f1(effect ?? r.combined_cr), pct_ebitda: p1(pctE ?? r.combined_pct_ebitda), pct_mcap: p1(pctM ?? r.combined_pct_mcap),
+    us_nodeal_cr: f1(r.us_nodeal_cr), confidence: r.confidence || null, from,
+  };
+}
+export function modelBox(item) {
+  return `<label class="model-box"><input type="checkbox" class="model-this" data-isin="${esc(item.isin)}" data-item="${esc(JSON.stringify(item))}"${shortlist.has(item.isin) ? ' checked' : ''}><span>Model this</span></label>`;
+}
+export function modelButton(item) {
+  const on = shortlist.has(item.isin);
+  return `<button type="button" class="model-btn" data-isin="${esc(item.isin)}" data-item="${esc(JSON.stringify(item))}" aria-pressed="${on}">${on ? 'On shortlist ✓' : 'Model this'}</button>`;
+}
+
+// ---------------------------------------------------------------- company rows (4 columns + optional Model this)
+/**
+ * rows: [{isin, company, nse_symbol, driver, eff_cr, eff_pct_mcap, eff_pct_ebitda, small (html), confidence, confidence_reason, item}]
+ * The effect is a model output and always carries "est.".
+ */
+export function companyRows(rows, { model = false, empty = 'No companies match.', effectLabel = 'Effect by FY31' } = {}) {
+  if (!rows.length) return `<p class="empty">${esc(empty)}</p>`;
+  return `<div class="co-list${model ? ' with-model' : ''}" role="table" aria-label="Companies">
+    <div class="co-row co-headrow" role="row"><span role="columnheader">Company</span><span role="columnheader">What drives it</span><span role="columnheader" class="r">${esc(effectLabel)}</span><span role="columnheader" title="${esc(CONF_HELP)}">Confidence</span>${model ? '<span role="columnheader" class="sr">Shortlist</span>' : ''}</div>
+    ${rows.map((r) => `<div class="co-row" role="row">
+      <span class="co-name" role="cell"><a href="#/company/${esc(r.isin)}">${esc(r.company)}</a><small>${esc(r.nse_symbol || '')}${r.illiquid ? ' · <span title="Hard to trade ₹2 cr within 60 days">thinly traded</span>' : ''}</small></span>
+      <span class="co-driver" role="cell">${esc(r.driver || '–')}</span>
+      <span class="co-eff" role="cell"><b class="${tone(r.eff_cr)}">${rs(r.eff_cr)} <small>EBITDA</small></b><span class="${tone(r.eff_pct_mcap)}">${pc(r.eff_pct_mcap)} of mcap${est()}</span>${r.small ? `<small class="co-small">${r.small}</small>` : ''}</span>
+      <span class="co-conf" role="cell">${conf(r.confidence, r.confidence_reason)}</span>
+      ${model ? `<span class="co-model" role="cell">${modelBox(r.item)}</span>` : ''}
+    </div>`).join('')}
+  </div>`;
+}
+export const isIlliquid = (band) => !['easy<=5d', 'ok<=20d', 'hard<=60d'].includes(band);

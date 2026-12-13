@@ -3,9 +3,9 @@
  "kdf": "PBKDF2",
  "hash": "SHA-256",
  "iterations": 600000,
- "salt": "e/rKeB7oq+PLcJZic6siMw==",
+ "salt": "40tYxcBTBsM1dcoLlzzM6A==",
  "cipher": "AES-256-GCM",
  "aad_prefix": "fta-intel/v1:",
  "manifest": "data/manifest.bin",
- "build_id": "20261213T052556Z-5fcf85"
+ "build_id": "20261213T064522Z-bbe4fa"
 }

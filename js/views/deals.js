@@ -14,7 +14,8 @@ const fp = (has5y) => (has5y ? '<span class="chip st-pass" title="5-year model e
 const gapv = (v) => (isNum(v) ? `<span style="color:${v < -0.05 ? 'var(--good)' : v > 0.05 ? 'var(--bad)' : 'inherit'}">${pp(v)}</span>` : NA);
 const VCHIP = { 'deep pass': 'st-pass', verified: 'st-scheduled', 'first-pass': 'st-warn' };
 
-export async function render(host, parts) {
+export async function render(host, parts, ctx = {}) {
+  const embedded = !!ctx.embedded;   // inside the top-layer deal page, behind "Show full detail"
   await loadNames();
   if (!D.has('deal_markets')) { host.innerHTML = `<div class="page-head"><h1>Deal explorer</h1></div>${progress('Deal explorer', 'The opportunity engine output is not in this build.')}`; return; }
   await Promise.all([D.ensure('deal_markets'), D.ensure('deal_subsector'), D.ensure('deal_cells'), D.ensure('deal_companies')]);
@@ -32,8 +33,8 @@ export async function render(host, parts) {
   const toCr = (vUsd) => (isNum(vUsd) && fx ? (vUsd * fx) / 1e7 : null);
   const inForce = deal.status === 'operational';
 
-  host.innerHTML = `<div class="page-head"><h1>Deal explorer</h1><span class="sub">deal → sectors → companies → shortlist for a 5-year model</span></div>
-    <div class="pills" style="margin-bottom:10px" role="tablist">${deals.map((d) => `<a class="pill" aria-pressed="${d.deal_id === id}" href="#/deals/${esc(d.deal_id)}">${esc(d.label)}</a>`).join('')}</div>
+  host.innerHTML = `${embedded ? '' : `<div class="page-head"><h1>Deal explorer</h1><span class="sub">deal → sectors → companies → shortlist for a 5-year model · <a href="#/deal/${esc(id)}">simple view</a></span></div>
+    <div class="pills" style="margin-bottom:10px" role="tablist">${deals.map((d) => `<a class="pill" aria-pressed="${d.deal_id === id}" href="#/deals/${esc(d.deal_id)}">${esc(d.label)}</a>`).join('')}</div>`}
     <section class="card" id="dl-head"></section>
     <div class="grid" style="margin-top:12px">
       <section class="card span-12"><h2>Which subsectors gain most${est(FP_NOTE)}<span class="asof">${esc(markets.map(cname).join(' + '))} · ${esc(scen)}</span></h2><div id="dl-sec">${spinner()}</div></section>
@@ -70,7 +71,7 @@ export async function render(host, parts) {
       ${kpi('Long-run gain', `${usd(tot?.lr)}${est(FP_NOTE)}`, `₹${crN(toCr(tot?.lr))} cr`)}
     </div>
     <div class="card-note">USD at model prices; ₹ at ${fx ? num(fx, 2) : 'n/a'} INR/USD (exposure build). FY = Indian fiscal year (FY31 = Apr 2030–Mar 2031). Scenario ${esc(scen)}: ${esc(SCENARIO_LABELS[scen] || '')}.</div>`;
-  head.querySelector('#dl-sc')?.addEventListener('click', (e) => { const b = e.target.closest('button[data-s]'); if (!b) return; setQS({ sc: b.dataset.s }); render(host, [id]); });
+  head.querySelector('#dl-sc')?.addEventListener('click', (e) => { const b = e.target.closest('button[data-s]'); if (!b) return; setQS({ sc: b.dataset.s }); render(host, [id], ctx); });
 
   // ---------------------------------------------------------------- subsectors
   const secs = await D.q(`select sector, subsector, sum(tam_2024_usd) tam, sum(india_2024_usd) ind, sum(sam_usd) sam, sum(dx_fy29) d29, sum(dx_fy31) d31,
@@ -142,27 +143,28 @@ export async function render(host, parts) {
         from deal_cells where market in (${D.litList(markets)}) ${sub ? `and subsector = ${D.lit(sub)}` : ''} group by isin)
       select c.*, k.company, k.nse_symbol, k.sector_primary, k.subsector_primary, k.liquidity_band, k.mcap_cr, k.ebitda_ttm_cr, k.cm_base,
         k.E_c_base_cr, k.E_grade, k.E_basis, k.E_method, k.vstatus, k.deep_pass, k.vconf, k.model5y, k.data_confidence, k.flags,
-        k.debitda_us_S1_B1_fy31_base b1, k.debitda_us_S1_B2_fy31_base b2, k.debitda_us_S1_B3_fy31_base b3, k.uplift_usrel_fy31_base usrel
+        k.k_pct_per_cr, k.debitda_us_S1_B1_fy31_base b1, k.debitda_us_S1_B2_fy31_base b2, k.debitda_us_S1_B3_fy31_base b3, k.uplift_usrel_fy31_base usrel
       from c join deal_companies k using (isin)
       where abs(coalesce(c.v31, 0)) + abs(coalesce(c.p31, 0)) > 0.001`);
     for (const r of rows) {
       r.eb31 = (r.p31 || 0) + (isNum(r.cm_base) ? r.cm_base * (r.v31 || 0) : 0);
       if (!isNum(r.cm_base) && !r.p31) r.eb31 = null;
       r.pct_eb = isNum(r.eb31) && r.ebitda_ttm_cr > 0 ? r.eb31 / r.ebitda_ttm_cr : null;
-      r.pct_mc = isNum(r.eb31) && r.mcap_cr > 0 ? r.eb31 / r.mcap_cr : null;
+      // % of market cap: the exposure model's capitalisation (after-tax, reference multiple, discounted), as on the top layer
+      r.pct_mc = isNum(r.eb31) && isNum(r.k_pct_per_cr) ? (r.eb31 * r.k_pct_per_cr) / 100 : null;
       r.sl = shortlist.has(r.isin);
       rowMap.set(r.isin, r);
     }
     const view = rows.filter((r) => (!f.mmin || (r.mcap_cr ?? -1) >= +f.mmin) && (!f.ver || r.vstatus !== 'first-pass')
       && (!f.liq || (f.liq === 'liquid' ? r.liquidity_band !== 'illiquid>60d' && r.liquidity_band !== 'no_trades_in_window' : r.liquidity_band === f.liq)));
     const cols = [
-      { k: 'sl', l: '5y?', title: 'Request a 5-year model (shortlist kept in this browser)', csv: false, sort: (r) => (shortlist.has(r.isin) ? 1 : 0),
+      { k: 'sl', l: 'Model this', title: 'Request a 5-year model (shortlist kept in this browser)', csv: false, sort: (r) => (shortlist.has(r.isin) ? 1 : 0),
         f: (v, r) => `<input type="checkbox" class="dl-req" data-isin="${esc(r.isin)}" aria-label="Request 5-year model for ${esc(r.company)}"${shortlist.has(r.isin) ? ' checked' : ''}>` },
       { k: 'company', l: 'Company', f: (v, r) => `<a href="#/company/${esc(r.isin)}">${esc(v)}</a><div class="faint small">${esc(r.nse_symbol || r.isin)} · ${esc(r.subsector_primary || '')}</div>`, cls: 'wrap' },
       { k: 'v31', l: 'FY31 extra exports ₹ cr', num: true, f: (v, r) => `${num(v, 1)} ${fp(r.model5y)}` },
       { k: 'eb31', l: 'EBITDA impact ₹ cr', num: true, f: (v, r) => `${num(v, 2)} ${fp(r.model5y)}`, title: 'price + cm_base × volume, FY31' },
       { k: 'pct_eb', l: '% TTM EBITDA', num: true, f: (v, r) => (v == null ? `<span class="na" title="TTM EBITDA unavailable or ≤ 0">–</span>` : pct(v, 2)) },
-      { k: 'pct_mc', l: '% mcap', num: true, f: (v) => pct(v, 3) },
+      { k: 'pct_mc', l: '% mcap', num: true, f: (v) => pct(v, 3), title: 'Capitalised: EBITDA effect after tax × reference P/E, discounted (exposure model), as a share of market cap' },
       ...(isUS ? [
         { k: 'b1', l: 'US B1 deal', num: true, f: (v) => num(v, 2), title: 'company US dEBITDA FY31, branch B1 (₹ cr)' },
         { k: 'b2', l: 'US B2 no deal', num: true, f: (v) => num(v, 2) }, { k: 'b3', l: 'US B3 status quo', num: true, f: (v) => num(v, 2) },
@@ -206,7 +208,7 @@ export async function render(host, parts) {
     box.innerHTML = items.length ? `<div class="controls"><button class="btn primary" id="dl-copy" type="button">Copy shortlist</button><button class="btn" id="dl-clear" type="button">Clear</button><span class="small muted" id="dl-copied" role="status"></span></div>
       <textarea id="dl-text" readonly rows="${Math.min(12, items.length + 2)}" style="width:100%;font:12px var(--mono);background:var(--surface-2);color:var(--text);border:1px solid var(--border);border-radius:4px;padding:6px" aria-label="Shortlist text">${esc(shortlistText())}</textarea>
       <div class="card-note">Stored only in this browser. Paste the text to Claude in chat to request the models.</div>`
-      : '<p class="muted small">Tick "5y?" on any company to add it. The list is stored in this browser only.</p>';
+      : '<p class="muted small">Tick "Model this" on any company to add it. The list is stored in this browser only.</p>';
     box.querySelector('#dl-copy')?.addEventListener('click', async () => {
       const txt = shortlistText(); const msg = box.querySelector('#dl-copied');
       try { await navigator.clipboard.writeText(txt); msg.textContent = 'Copied.'; }

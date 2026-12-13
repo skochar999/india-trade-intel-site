@@ -38,7 +38,7 @@ export async function render(host) {
       ${progress('Top overall beneficiaries', `Needs company exposure cells and the earnings bridge (rankings: ${int(D.rowsOf('rankings'))} rows, projections: ${int(D.rowsOf('projections'))} rows).`)}
       <div style="height:8px"></div>${progress('Biggest expected earnings changes', `Projections table empty (${int(D.rowsOf('projections'))} rows).`)}
       <div style="height:8px"></div>${progress('Most recent ranking changes', `Scores: ${int(D.rowsOf('scores'))} rows.`)}
-      <div style="height:8px"></div>${progress('Companies requiring urgent research', `Research backlog table: ${int(D.rowsOf('research_backlog'))} rows; see <a href="#/quality">L</a> for the screening funnel.`)}
+      <div style="height:8px"></div>${progress('Companies requiring urgent research', `Research backlog table: ${int(D.rowsOf('research_backlog'))} rows; see <a href="#/quality">Data quality</a> for the screening funnel.`)}
     </section>
     <section class="card span-12"><h2>What changed in this build<span class="asof">${esc(m.generated_at || '')}</span></h2><div id="x-chg"></div></section>
   </div>`;
@@ -85,12 +85,12 @@ export async function render(host) {
       { k: 'duty_cut_final_pp', l: 'India duty cut', num: true, f: (v) => (v == null ? NA : `${v.toFixed(1)} pp`) },
       { k: 'imports_from_eu27_2024_usd', l: 'Imports from EU 2024', num: true, f: (v) => usd(v) },
       { k: 'exposure_score_usd', l: 'Exposure score', num: true, f: (v) => usd(v), title: 'indicative: import-cost saving pool / EU import gain (opp_negative), not an earnings estimate' },
-    ], neg, { filter: false, short: true, sortBy: 'exposure_score_usd', foot: 'Full list in K. Negative impact.' });
+    ], neg, { filter: false, short: true, sortBy: 'exposure_score_usd', foot: 'Full list in Import competition risk (Research desk).' });
   } else host.querySelector('#x-neg').innerHTML = progress('Negative exposures', 'Import-competition screen not present in this build.');
 
   const log = await D.q(`select run_at, job, status, rows_changed, detail from update_log order by run_at desc, job`);
   const ds = Object.values(m.datasets).filter((d) => d.rows > 0).length;
-  host.querySelector('#x-chg').innerHTML = `<p class="small muted">${int(ds)} non-empty datasets in this build; ${int(Object.values(m.datasets).filter((d) => d.rows === 0).length)} research tables still empty (listed in <a href="#/quality">L</a>). Scenario labels: ${Object.entries(SCENARIO_LABELS).map(([k, v]) => `<b>${esc(k)}</b> ${esc(v.replace(/^S[^:]*:\s*/, ''))}`).join(' · ')}</p><div id="x-log"></div>`;
+  host.querySelector('#x-chg').innerHTML = `<p class="small muted">${int(ds)} non-empty datasets in this build; ${int(Object.values(m.datasets).filter((d) => d.rows === 0).length)} research tables still empty (listed in <a href="#/quality">Data quality</a>). Scenario labels: ${Object.entries(SCENARIO_LABELS).map(([k, v]) => `<b>${esc(k)}</b> ${esc(v.replace(/^S[^:]*:\s*/, ''))}`).join(' · ')}</p><div id="x-log"></div>`;
   table(host.querySelector('#x-log'), [
     { k: 'run_at', l: 'Run', f: txt }, { k: 'job', l: 'Job' }, { k: 'status', l: 'Status', f: status }, { k: 'rows_changed', l: 'Rows', num: true, f: int }, { k: 'detail', l: 'Detail', cls: 'wrap' },
   ], log, { filter: false, short: true });

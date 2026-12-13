@@ -2,6 +2,9 @@
 import * as D from '../data.js';
 import { esc, table, int, num, pctRaw, NA, NA_LONG, cr, crN, status, txt, grade, basis, link, linkify, date, progress, card, kpi, est } from '../ui.js';
 import { starBtn, wireStars } from '../store.js';
+import { isNum } from '../ui.js';
+import { rs, pc, tone, conf, est as estS, modelButton, slItem, isIlliquid, DEAL_SHORT, CONF_HELP, NONE } from './simple.js';
+import { IMPORTER_NAMES } from '../config.js';
 
 const MEASURE = {
   exports_pct_of_revenue_unknown_boundary: 'Exports % of revenue (legacy; boundary unknown)',
@@ -16,7 +19,7 @@ const MEASURE = {
 export async function render(host, parts) {
   const isin = parts[0];
   if (!isin) {
-    host.innerHTML = `<div class="page-head"><h1>Company research pages</h1></div><p>Open a company from the <a href="#/screener">screener</a>, the <a href="#/watchlist">watchlist</a> or the search box (press <kbd>/</kbd>).</p>
+    host.innerHTML = `<div class="page-head"><h1>Company research pages</h1></div><p>Open a company from the <a href="#/companies">Companies list</a>, the <a href="#/screener">screener</a>, the <a href="#/watchlist">watchlist</a> or the search box (press <kbd>/</kbd>).</p>
       ${progress('Full research pages', 'Tier 1–2 company research (business overview, products, plants, customers, financials, projections, valuation, thesis) is not yet produced; each page renders whatever facts exist today.')}`;
     return;
   }
@@ -40,16 +43,53 @@ export async function render(host, parts) {
   ]);
   const dates = [c.mcap_as_of_s, v?.as_of_s, aud?.audited_on, ...geo.map((g) => g.retrieved), ...sig.map((s) => s.date)].filter(Boolean).map(String).sort();
   const updated = dates.at(-1);
-  host.innerHTML = `<div class="page-head"><h1>${esc(c.company_name)}</h1>${starBtn(c.isin, c.company_name)}<span class="sub">${esc(c.nse_symbol ? 'NSE:' + c.nse_symbol : '')} ${esc(c.bse_code ? 'BSE:' + c.bse_code : '')} · ${esc(c.isin)} · ${esc(c.industry || '')} · last updated ${esc(updated || 'n/a')}</span></div>
-    ${aud && /material/.test(aud.verdict) ? `<div class="banner bad">Audit 11 Dec 2026: <b>${esc(aud.verdict)}</b> — ${esc(aud.verdict_note || '')}</div>` : ''}
-    <div class="kpis" style="margin-bottom:12px">
+  const sm = await summaryData(isin);
+  host.innerHTML = `<div class="page co-page">
+    <nav class="crumb" aria-label="Breadcrumb"><a href="#/companies">Companies</a><span aria-hidden="true">/</span><span>${esc(c.company_name)}</span></nav>
+    <header class="page-head co-head"><h1 class="title">${esc(c.company_name)}</h1>${starBtn(c.isin, c.company_name)}
+      <p class="co-meta">${esc([c.nse_symbol ? 'NSE: ' + c.nse_symbol : '', c.bse_code ? 'BSE: ' + c.bse_code : '', sm.s?.sector || c.sector || '', isNum(c.mcap_cr) ? 'market cap ₹' + Math.round(c.mcap_cr).toLocaleString('en-IN') + ' cr' : '', updated ? 'updated ' + updated : ''].filter(Boolean).join(' · '))}${sm.s && isIlliquid(sm.s.liquidity_band) ? ' · <span title="A ₹2 cr position would take more than 60 days to trade">thinly traded</span>' : ''}</p></header>
+    ${aud && /material/.test(aud.verdict) && !(sm.s && sm.s.vstatus !== 'first-pass') ? `<div class="banner bad">Audit 11 Dec 2026: <b>${esc(aud.verdict)}</b> — ${esc(aud.verdict_note || '')}</div>` : ''}
+    ${summaryCard(c, sm, aud)}
+    <details class="sect" id="cs-exports"><summary><span class="sect-t">Exports &amp; markets</span><span class="sect-h">Where the India-made exports go, with every source row</span></summary><div class="sect-body"><div class="grid">
+      <section class="card span-12"><h2>India-made exports by market (model base)${est('Company export base split across markets by the exposure model (exp-fp-v0.1); method per row.')}<span class="asof">FY26 base, ₹ crore</span></h2><div id="g-mkt"></div></section>
+      ${card('Geographic revenue and export exposure', '<div id="g-geo"></div>', { cls: 'span-12', note: 'Foreign revenue ≠ exports from India. Legacy rows carry conservative grades (boundary unknown); audited rows replace superseded legacy rows (shown below). Missing = unavailable, never 0.' })}
+      ${geoOld.length ? card(`Superseded legacy rows (${geoOld.length})`, '<details><summary>show</summary><div id="g-old"></div></details>', { cls: 'span-12' }) : ''}
+      <div class="span-12" id="g-ver"></div>
+      ${card(`Signals: concall / filing FTA comments (${sig.length})`, sig.length ? '<div id="g-sig"></div>' : NA_LONG, { cls: 'span-12' })}
+    </div></div></details>
+    <details class="sect" id="cs-products"><summary><span class="sect-t">Products</span><span class="sect-h">What it makes, plants, capacity and customers</span></summary><div class="sect-body"><div class="grid">
+      ${card('Products, HS codes, plants, subsidiaries', prod.length || plants.length || subs.length ? '<div id="g-prod"></div>' : progress('Product-level breakdown and footprint', `company_products ${prod.length}, plants ${plants.length}, subsidiaries ${subs.length} rows for this company.`), { cls: 'span-6' })}
+      ${card('Capacity and readiness', cap.length ? '<div id="g-cap"></div>' : NA_LONG, { cls: 'span-6' })}
+      ${card('Major customers', cust.length ? '<div id="g-cust"></div>' : NA_LONG, { cls: 'span-6', note: 'Legacy free text kept verbatim (unparsed).' })}
+    </div></div></details>
+    <details class="sect" id="cs-effects"><summary><span class="sect-t">Trade effects by market</span><span class="sect-h">Each deal and the US, in ₹ crore of EBITDA by FY31</span></summary><div class="sect-body"><div class="grid">
+      <section class="card span-12"><h2>Effect by deal and market${est()}<span class="asof">FY31, ₹ crore of EBITDA, most likely scenario</span></h2><div id="g-deals"></div></section>
+      ${card('Competing suppliers, agreements, tariffs, landed cost', progress('Product → market linkage', 'Requires company HS6 mapping; then relevant HS codes link to the Products view (tariff history and future, competing suppliers) and to India vs rival countries.'), { cls: 'span-6' })}
+    </div></div></details>
+    <details class="sect" id="cs-fin"><summary><span class="sect-t">Financials &amp; valuation</span><span class="sect-h">Market cap, multiples and history</span></summary><div class="sect-body"><div class="grid">
+      <div class="span-12"><div class="kpis">
       ${kpi('Market cap', cr(c.mcap_cr), `as of ${esc(c.mcap_as_of_s || 'n/a')} · ${esc(c.mcap_source || '')}`)}
       ${kpi('ADTV', c.adtv_cr == null ? NA : `₹${num(c.adtv_cr, 2)} cr`, esc(c.liquidity_flag || ''))}
       ${kpi('P/E (TTM)', num(v?.pe_ttm, 1), `Screener snapshot ${esc(v?.as_of_s || '')} ${grade(v?.grade)} ${basis(v?.basis)}`)}
       ${kpi('ROCE / OPM', `${pctRaw(v?.roce_pct)} / ${pctRaw(v?.opm_pct)}`, 'latest FY (Screener; period as reported there)')}
       ${kpi('Research tier', c.research_tier == null ? '<span class="na">unassigned</span>' : esc(c.research_tier), esc(c.screen_status || ''))}
-    </div>
-    <div class="grid">
+    </div></div>
+      ${card('Valuation and financial snapshot', v ? `<dl class="kv">
+        <dt>Price</dt><dd>${v.price == null ? NA_LONG : '₹' + num(v.price, 2)}</dd><dt>Mcap (NSE / Screener)</dt><dd>${cr(v.mcap_nse_cr)} / ${cr(v.mcap_screener_cr)} <span class="faint">${esc(v.mcap_source || '')}</span></dd>
+        <dt>EV, net debt</dt><dd>${cr(v.ev_cr)}, ${cr(v.net_debt_cr)}</dd><dt>P/E TTM · EV/EBITDA</dt><dd>${num(v.pe_ttm, 1)} · ${num(v.ev_ebitda_ttm, 1)}</dd>
+        <dt>Mcap / sales</dt><dd>${num(v.mcap_to_sales, 2)} <span class="faint">(sales period unstated in source)</span></dd>
+        <dt>ROCE · ROE · OPM</dt><dd>${pctRaw(v.roce_pct)} · ${pctRaw(v.roe_pct)} · ${pctRaw(v.opm_pct)}</dd>
+        <dt>1y return · promoter</dt><dd>${pctRaw(v.ret_1y_pct)} · ${pctRaw(v.promoter_pct)}</dd>
+        <dt>Provenance</dt><dd>${esc(v.source_id || '')} ${grade(v.grade)} ${basis(v.basis)} · as of ${esc(v.as_of_s || '')}</dd></dl>` : NA_LONG, { cls: 'span-6', asOf: v?.as_of_s ? `as of ${v.as_of_s}` : '' })}
+      ${card('Historical financials', fin.length ? '<div id="g-fin"></div>' : progress('Financial history (INR crore, FY)', 'company_financials not yet loaded for this company.'), { cls: 'span-6' })}
+      ${card('Projections, scenarios, valuation, thesis, catalysts, indicators', proj.length || th.length ? '<div id="g-th"></div>' : progress('Investment research', 'No projections or thesis recorded yet. The earnings bridge (METHODOLOGY s4) runs after exposure cells exist.'), { cls: 'span-6' })}
+    </div></div></details>
+    <details class="sect" id="cs-src"><summary><span class="sect-t">Sources &amp; data quality</span><span class="sect-h">How sure we are, and why</span></summary><div class="sect-body"><div class="grid">
+      <section class="card span-12"><h2>How sure we are</h2><div id="g-dq"></div></section>
+      ${aud ? card('Re-verification (audit)', `<dl class="kv"><dt>Verdict</dt><dd><b>${esc(aud.verdict)}</b> (${esc(aud.audited_on || '')}, confidence ${esc(aud.confidence || 'n/a')})</dd><dt>Note</dt><dd>${linkify(aud.verdict_note || '')}</dd>
+        <dt>Our record</dt><dd>${linkify(aud.our_record || '')}</dd><dt>Verified</dt><dd>${linkify(aud.verified_summary || '')}</dd><dt>Overseas manufacturing</dt><dd>${linkify(aud.overseas_manufacturing || '') || NA_LONG}</dd>
+        <dt>Products / HS</dt><dd>${linkify(aud.products_hs || '') || NA_LONG} <span class="est" title="HS codes in the audit are estimates (grade D)">est.</span></dd><dt>Mgmt FTA comment</dt><dd>${linkify(aud.mgmt_fta_comment || '') || NA_LONG}</dd>
+        <dt>Flags</dt><dd>${esc(aud.flags || '')}</dd><dt>Sources</dt><dd id="g-asrc"></dd><dt>Method</dt><dd class="small">${esc(aud.method_note || '')}</dd></dl>`, { cls: 'span-12' }) : ''}
       ${card('Identity and universe fields', `<dl class="kv">
         <dt>ISIN</dt><dd class="mono">${esc(c.isin)}</dd><dt>Listing</dt><dd>${txt(c.listing)} ${c.sme ? '<span class="chip">SME</span>' : ''} · ${txt(c.status)}</dd>
         <dt>Industry / sector</dt><dd>${txt(c.industry)} / ${txt(c.sector)} / ${txt(c.subsector)}</dd>
@@ -59,30 +99,11 @@ export async function render(host, parts) {
         <dt>Distress flag</dt><dd>${txt(c.distress_flag)}</dd>
         <dt>Screen register</dt><dd>${scr.map((s) => `${esc(s.screened_on)} ${esc(s.decision)}: ${esc(s.reason)} <span class="faint">(${esc(s.method)})</span>`).join('<br>') || NA_LONG}</dd>
       </dl>`, { cls: 'span-6' })}
-      ${card('Valuation and financial snapshot', v ? `<dl class="kv">
-        <dt>Price</dt><dd>${v.price == null ? NA_LONG : '₹' + num(v.price, 2)}</dd><dt>Mcap (NSE / Screener)</dt><dd>${cr(v.mcap_nse_cr)} / ${cr(v.mcap_screener_cr)} <span class="faint">${esc(v.mcap_source || '')}</span></dd>
-        <dt>EV, net debt</dt><dd>${cr(v.ev_cr)}, ${cr(v.net_debt_cr)}</dd><dt>P/E TTM · EV/EBITDA</dt><dd>${num(v.pe_ttm, 1)} · ${num(v.ev_ebitda_ttm, 1)}</dd>
-        <dt>Mcap / sales</dt><dd>${num(v.mcap_to_sales, 2)} <span class="faint">(sales period unstated in source)</span></dd>
-        <dt>ROCE · ROE · OPM</dt><dd>${pctRaw(v.roce_pct)} · ${pctRaw(v.roe_pct)} · ${pctRaw(v.opm_pct)}</dd>
-        <dt>1y return · promoter</dt><dd>${pctRaw(v.ret_1y_pct)} · ${pctRaw(v.promoter_pct)}</dd>
-        <dt>Provenance</dt><dd>${esc(v.source_id || '')} ${grade(v.grade)} ${basis(v.basis)} · as of ${esc(v.as_of_s || '')}</dd></dl>` : NA_LONG, { cls: 'span-6', asOf: v?.as_of_s ? `as of ${v.as_of_s}` : '' })}
-      ${card('Geographic revenue and export exposure', '<div id="g-geo"></div>', { cls: 'span-12', note: 'Foreign revenue ≠ exports from India. Legacy rows carry conservative grades (boundary unknown); audited rows replace superseded legacy rows (shown below). Missing = unavailable, never 0.' })}
-      ${geoOld.length ? card(`Superseded legacy rows (${geoOld.length})`, '<details><summary>show</summary><div id="g-old"></div></details>', { cls: 'span-12' }) : ''}
-      ${aud ? card('Re-verification (audit)', `<dl class="kv"><dt>Verdict</dt><dd><b>${esc(aud.verdict)}</b> (${esc(aud.audited_on || '')}, confidence ${esc(aud.confidence || 'n/a')})</dd><dt>Note</dt><dd>${linkify(aud.verdict_note || '')}</dd>
-        <dt>Our record</dt><dd>${linkify(aud.our_record || '')}</dd><dt>Verified</dt><dd>${linkify(aud.verified_summary || '')}</dd><dt>Overseas manufacturing</dt><dd>${linkify(aud.overseas_manufacturing || '') || NA_LONG}</dd>
-        <dt>Products / HS</dt><dd>${linkify(aud.products_hs || '') || NA_LONG} <span class="est" title="HS codes in the audit are estimates (grade D)">est.</span></dd><dt>Mgmt FTA comment</dt><dd>${linkify(aud.mgmt_fta_comment || '') || NA_LONG}</dd>
-        <dt>Flags</dt><dd>${esc(aud.flags || '')}</dd><dt>Sources</dt><dd id="g-asrc"></dd><dt>Method</dt><dd class="small">${esc(aud.method_note || '')}</dd></dl>`, { cls: 'span-12' }) : ''}
-      ${card('Capacity and readiness', cap.length ? '<div id="g-cap"></div>' : NA_LONG, { cls: 'span-6' })}
-      ${card('Major customers', cust.length ? '<div id="g-cust"></div>' : NA_LONG, { cls: 'span-6', note: 'Legacy free text kept verbatim (unparsed).' })}
-      ${card(`Signals: concall / filing FTA comments (${sig.length})`, sig.length ? '<div id="g-sig"></div>' : NA_LONG, { cls: 'span-12' })}
-      ${card('Products, HS codes, plants, subsidiaries', prod.length || plants.length || subs.length ? '<div id="g-prod"></div>' : progress('Product-level breakdown and footprint', `company_products ${prod.length}, plants ${plants.length}, subsidiaries ${subs.length} rows for this company.`), { cls: 'span-6' })}
-      ${card('Historical financials', fin.length ? '<div id="g-fin"></div>' : progress('Financial history (INR crore, FY)', 'company_financials not yet loaded for this company.'), { cls: 'span-6' })}
-      ${card('Competing suppliers, agreements, tariffs, landed cost', progress('Product → market linkage', 'Requires company HS6 mapping; then relevant HS codes link to D (tariff history/future, competing suppliers) and H.'), { cls: 'span-6' })}
-      <div class="span-12" id="g-ver"></div>
       <div class="span-12" id="g-extra"></div>
-      ${card('Projections, scenarios, valuation, thesis, catalysts, indicators', proj.length || th.length ? '<div id="g-th"></div>' : progress('Investment research', 'No projections or thesis recorded yet. The earnings bridge (METHODOLOGY s4) runs after exposure cells exist.'), { cls: 'span-6' })}
-    </div>`;
+    </div></div></details>
+  </div>`;
   wireStars(host);
+  await summaryTables(host, isin, sm);
   table(host.querySelector('#g-geo'), [
     { k: 'measure', l: 'Measure', f: (val) => `<span title="${esc(val)}">${esc(MEASURE[val] || val)}</span>`, cls: 'wrap' },
     { k: 'market', l: 'Market', f: (val) => esc(String(val || '').replace(/^TXT:/, '“') + (String(val || '').startsWith('TXT:') ? '”' : '')) },
@@ -216,5 +237,86 @@ async function verification(el, isin) {
     objTable(el.querySelector(`#${id}-cx`), r.capex);
     objTable(el.querySelector(`#${id}-cu`), [...(r.customers || []).map((c) => (typeof c === 'object' ? c : { customer: c })), ...(r.certifications || []).map((c) => (typeof c === 'object' ? c : { certification: c }))]);
     objTable(el.querySelector(`#${id}-fta`), (r.fta_commentary || []).map((c) => (typeof c === 'object' ? c : { comment: c })));
+  }
+}
+
+// ---------------------------------------------------------------- top card (plain language) + the tables it summarises
+async function summaryData(isin) {
+  const s = D.has('company_summary') ? await D.q1(`select * from company_summary where isin = ${D.lit(isin)}`) : null;
+  const deals = D.has('company_deal') ? await D.q(`select * from company_deal where isin = ${D.lit(isin)} order by ebitda31_cr desc`) : [];
+  return { s, deals };
+}
+const sentence = (t) => (t ? t.charAt(0).toUpperCase() + t.slice(1) : t);
+function summaryCard(c, { s }, aud) {
+  if (!s) {
+    return `<section class="co-card"><p class="co-para">${esc(c.company_name)}${c.subsector || c.industry ? ` is listed under ${esc(c.subsector || c.industry)}` : ''}. We have no estimate of its India-made exports yet, so trade-deal and US-tariff effects are not estimated. Absence of an estimate is not absence of exposure: the sections below hold every fact we have.</p></section>`;
+  }
+  const item = slItem(s, 'Company page');
+  const prod = s.products_text || s.subsector || 'products not mapped';
+  const exp = isNum(s.E_c_base_cr)
+    ? (s.E_c_base_cr > 0 ? `India-made exports ${rs(s.E_c_base_cr, { sign: false })}${isNum(s.export_pct_sales) ? ` (${pc(s.export_pct_sales, { sign: false })} of sales)` : ''}${s.markets_text ? `, mainly to ${esc(s.markets_text)}` : ''}.` : 'Its filing reports no exports.')
+    : 'India-made exports: no estimate.';
+  const fta = !isNum(s.fta_cr) ? 'Trade-deal effect not estimated' : Math.abs(s.fta_cr) < 0.05 ? 'Trade deals barely change EBITDA by FY31'
+    : `Trade deals ${s.fta_cr > 0 ? 'add' : 'take away'} about ${rs(Math.abs(s.fta_cr), { sign: false })} of EBITDA by FY31${isNum(s.fta_pct_ebitda) ? ` (${pc(Math.abs(s.fta_pct_ebitda), { sign: false })} of EBITDA)` : ''}`;
+  const us = !isNum(s.us_nodeal_cr) ? 'the US effect is not estimated' : Math.abs(s.us_nodeal_cr) < 0.05 ? 'US tariffs barely affect it'
+    : `US tariffs ${s.us_nodeal_cr < 0 ? 'cost' : 'add'} about ${rs(Math.abs(s.us_nodeal_cr), { sign: false })} if there is no US deal${isNum(s.us_deal_cr) ? ` (${rs(Math.abs(s.us_deal_cr), { sign: false })} with a deal)` : ''}`;
+  const tiles = [
+    ['Gain from trade deals', 'EBITDA by FY31', rs(s.fta_cr), `${pc(s.fta_pct_ebitda)} of EBITDA, ${pc(s.fta_pct_mcap)} of market cap`, tone(s.fta_cr)],
+    ['Loss if no US deal', 'EBITDA by FY31', rs(s.us_nodeal_cr), `${pc(s.us_nodeal_pct_ebitda)} of EBITDA; with a deal ${rs(s.us_deal_cr)}`, tone(s.us_nodeal_cr)],
+    ['Combined effect', 'share of market cap', pc(s.combined_pct_mcap), `deals plus US price position against rivals: ${rs(s.combined_cr)} EBITDA`, tone(s.combined_pct_mcap)],
+  ];
+  return `<section class="co-card">
+    <p class="co-para">Makes ${esc(prod)}. ${exp} ${fta}; ${us}.${estS()} <span class="co-conf-line">Confidence: ${conf(s.confidence, s.confidence_reason)} — ${esc(s.confidence_reason || '')}.${aud && /material/.test(aud.verdict) && s.vstatus !== 'first-pass' ? ' Older data on this company failed our 11 Dec audit; the export figure above was re-checked afterwards (details under Sources &amp; data quality).' : ''}</span></p>
+    <div class="tiles">${tiles.map(([l, u, v, sub, cl]) => `<div class="tile"><span class="tile-l">${esc(l)} <small>${esc(u)}</small></span><span class="tile-v ${cl}">${v}${estS()}</span><span class="tile-s">${sub}</span></div>`).join('')}</div>
+    <div class="co-actions">${modelButton(item)}<span class="hint">Adds it to the shortlist in the header; copy the list and paste it to Claude to request a full 5-year model.</span></div>
+  </section>`;
+}
+const MKT = (m) => (m === 'EUN' ? 'EU' : m === 'ROW' ? 'Other countries' : IMPORTER_NAMES[m] || m);
+async function summaryTables(host, isin, { s, deals }) {
+  // exports by market (lazy bundle)
+  const mk = host.querySelector('#g-mkt');
+  if (mk) {
+    if (D.has('company_market') && await D.ensure('company_market')) {
+      const rows = await D.q(`select market, E_base_cr, ebitda31_cr, methods from company_market where isin = ${D.lit(isin)} and E_base_cr > 0 order by E_base_cr desc`);
+      const tot = rows.reduce((a, r) => a + (r.E_base_cr || 0), 0);
+      table(mk, [
+        { k: 'market', l: 'Market', f: (v) => esc(MKT(v)) },
+        { k: 'E_base_cr', l: 'India-made exports ₹ cr', num: true, f: (v) => crN(v) },
+        { k: 'share', l: 'Share', num: true, sort: (r) => r.E_base_cr, f: (v, r) => (tot ? pctRaw(100 * r.E_base_cr / tot, 1) : NA) },
+        { k: 'ebitda31_cr', l: 'FY31 EBITDA effect ₹ cr', num: true, f: (v) => num(v, 1) },
+        { k: 'methods', l: 'How the split was made', cls: 'small', f: (v) => esc(String(v || '').replace(/disclosed_country/g, 'company disclosure').replace(/regional_split_national_mix/g, 'regions disclosed, rest estimated').replace(/national_mix/g, "estimated from India's export mix")) },
+      ], rows, { filter: false, short: true, csv: `markets_${isin}`, sortBy: 'E_base_cr', empty: 'No export base estimate for this company.' });
+    } else mk.innerHTML = NA_LONG;
+  }
+  // effects by deal
+  const dl = host.querySelector('#g-deals');
+  if (dl) {
+    const rows = deals.map((r) => ({ ...r, deal: DEAL_SHORT[r.deal_id] || r.deal_id, sub: String(r.top_sub || '').split(' (')[0] }));
+    if (s && isNum(s.us_nodeal_cr)) {
+      rows.push({ deal: 'US, no deal', ebitda31_cr: s.us_nodeal_cr, pct_ebitda: s.us_nodeal_pct_ebitda, pct_mcap: s.us_nodeal_pct_mcap, note: 'branch B2' });
+      rows.push({ deal: 'US, with deal', ebitda31_cr: s.us_deal_cr, pct_ebitda: s.ebitda_ttm_cr > 0 && isNum(s.us_deal_cr) ? 100 * s.us_deal_cr / s.ebitda_ttm_cr : null, pct_mcap: s.us_deal_pct_mcap, note: 'branch B1' });
+      rows.push({ deal: 'US, price position vs rivals only', ebitda31_cr: s.usrel_cr, pct_ebitda: s.ebitda_ttm_cr > 0 && isNum(s.usrel_cr) ? 100 * s.usrel_cr / s.ebitda_ttm_cr : null, pct_mcap: isNum(s.usrel_cr) && isNum(s.k_pct_per_cr) ? s.usrel_cr * s.k_pct_per_cr : null, note: 'included in the combined effect' });
+    }
+    table(dl, [
+      { k: 'deal', l: 'Deal / market', f: (v, r) => (r.deal_id && r.deal_id !== 'us_scenarios' ? `<a href="#/deal/${esc(r.deal_id)}">${esc(v)}</a>` : r.deal_id === 'us_scenarios' ? `<a href="#/deal/us_scenarios">US, most likely mix</a>` : esc(v)) },
+      { k: 'sub', l: 'Main product', f: (v, r) => esc(v || r.note || '') },
+      { k: 'dexp31_cr', l: 'Extra exports ₹ cr', num: true, f: (v) => num(v, 1) },
+      { k: 'ebitda31_cr', l: 'EBITDA ₹ cr', num: true, f: (v) => `<span class="${tone(v)}">${num(v, 1)}</span>` },
+      { k: 'pct_ebitda', l: '% of EBITDA', num: true, f: (v) => pctRaw(v, 1) },
+      { k: 'pct_mcap', l: '% of mcap', num: true, f: (v) => pctRaw(v, 1), title: 'Capitalised: after-tax EBITDA effect × reference P/E, discounted, as a share of market cap' },
+    ], rows, { filter: false, short: true, csv: `effects_${isin}`, empty: 'No modelled trade effect for this company.' });
+  }
+  // data quality
+  const dq = host.querySelector('#g-dq');
+  if (dq) {
+    dq.innerHTML = s ? `<dl class="kv">
+      <dt>Confidence</dt><dd>${conf(s.confidence, s.confidence_reason)} ${esc(sentence(s.confidence_reason || ''))}</dd>
+      <dt>What the levels mean</dt><dd class="small">${esc(CONF_HELP)}</dd>
+      <dt>Export figure</dt><dd>${rs(s.E_c_base_cr, { sign: false })} ${grade(s.E_grade)} ${basis(s.E_basis)} <span class="faint small">method: ${esc(s.E_method || 'n/a')}</span></dd>
+      <dt>Checked against filings</dt><dd>${esc(s.vstatus || 'first-pass')}${s.deep_pass ? ` · deep pass ${esc(s.deep_pass)}` : ''}${s.vconf ? ` · verifier confidence ${esc(s.vconf)}` : ''}</dd>
+      <dt>Model score (0–100)</dt><dd>${num(s.data_confidence, 0)} <span class="faint small">methodology s8 data-confidence score; capped at 55 in the first pass</span></dd>
+      <dt>Model</dt><dd>${esc(s.model_version || '')} run ${esc(s.run_date || '')} · most likely scenario (S1_PW) · ${s.model5y ? `5-year model ${esc(s.model5y)}` : 'no 5-year model yet'}</dd>
+      <dt>Flags</dt><dd class="small">${esc(String(s.flags || '').replace(/;/g, '; ')) || NONE}</dd>
+    </dl>` : '<p class="muted">No export estimate yet, so no model confidence. The facts below carry their own grades.</p>';
   }
 }

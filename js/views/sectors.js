@@ -36,8 +36,8 @@ export async function render(host) {
     <section class="card span-12"><h2>${esc(label)}s: global market and India's position<span class="asof">CY2024 vs 2019 · BACI HS12</span></h2><div id="s-t"></div>
       <div class="card-note">World market = world exports of the HS6s in the group (includes intra-EU trade). India share = India exports ÷ world exports. Δ share in percentage points; CAGR = 2019–24 compound growth. ${okO && level !== 'product' ? `FY31 modelled change: ${esc(OPP_NOTE)}` : ''}</div></section>
     ${level === 'product' ? '<section class="card span-12"><h2>HS6 in this subsector</h2><div id="s-hs"></div></section>' : ''}
-    ${card('Competing exporting countries', '<p class="small">By product and market in <a href="#/rivals">H. Competitor countries</a> and on each product page (top-10 suppliers).</p>', { cls: 'span-4' })}
-    ${card('Tariff changes and relative cost competitiveness', '<p class="small">Per HS6 × market in <a href="#/product">D</a>; per market summary in <a href="#/country">E</a>. Landed-cost (freight, unit value) comparisons arrive with the competitor-cost dataset (competitor_costs: ' + int(D.rowsOf('competitor_costs')) + ' rows).</p>', { cls: 'span-4' })}
+    ${card('Competing exporting countries', '<p class="small">By product and market in <a href="#/rivals">India vs rival countries</a> and on each product page (top-10 suppliers).</p>', { cls: 'span-4' })}
+    ${card('Tariff changes and relative cost competitiveness', '<p class="small">Per HS6 × market in <a href="#/product">Products</a>; per market summary in <a href="#/country">Countries</a>. Landed-cost (freight, unit value) comparisons arrive with the competitor-cost dataset (competitor_costs: ' + int(D.rowsOf('competitor_costs')) + ' rows).</p>', { cls: 'span-4' })}
     ${card('Ranked listed beneficiaries · earnings impact · capacity · risks · conclusion', progress('Sector → company', `Company cells (${int(D.rowsOf('company_cells'))}), projections (${int(D.rowsOf('projections'))}), conclusions not yet produced.`), { cls: 'span-4' })}
   </div>`;
   const cols = [
