@@ -82,7 +82,7 @@ button, input, select, textarea { font: inherit; color: inherit; }
 .nav a { display: flex; gap: 8px; align-items: baseline; padding: 5px 14px; color: var(--text); border-left: 3px solid transparent; }
 .nav a:hover { background: var(--surface-2); text-decoration: none; }
 .nav a.active { border-left-color: var(--accent); background: var(--accent-bg); font-weight: 600; }
-.nav .letter { font-family: var(--mono); font-size: 11px; color: var(--text-3); width: 12px; }
+.nav .letter { font-family: var(--mono); font-size: 11px; color: var(--text-3); width: 16px; flex: none; }
 .nav .dot { margin-left: auto; width: 6px; height: 6px; border-radius: 50%; background: var(--good); align-self: center; }
 .nav .dot.partial { background: var(--warn); }
 .nav .dot.pending { background: var(--border-strong); }

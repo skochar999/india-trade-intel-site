@@ -17,6 +17,7 @@ $('#theme-btn').addEventListener('click', () => {
 export const VIEWS = [
   { id: 'exec', letter: 'A', label: 'Executive', mod: 'exec' },
   { id: 'agreements', letter: 'B', label: 'Agreements', mod: 'agreements' },
+  { id: 'deals', letter: 'B+', label: 'Deal explorer', mod: 'deals' },
   { id: 'sectors', letter: 'C', label: 'Sectors', mod: 'sectors' },
   { id: 'product', letter: 'D', label: 'Product / HS', mod: 'product' },
   { id: 'country', letter: 'E', label: 'Country', mod: 'country' },
@@ -37,6 +38,7 @@ function viewStatus(id) {
     case 'agreements': case 'quality': case 'sources': return h('agreements') ? 'full' : 'pending';
     case 'product': case 'country': case 'rivals': return h('market_hs6') && h('relative_duty') ? 'full' : 'partial';
     case 'negative': return h('opp_negative') ? 'partial' : 'pending';
+    case 'deals': return h('deal_subsector') && h('deal_companies') ? 'full' : h('deal_subsector') ? 'partial' : 'pending';
     case 'competitors': return h('intl_competitors') ? 'partial' : 'pending';
     case 'company': return h('company_products') || h('projections') ? 'full' : 'partial';
     case 'timeline': return h('timeline') ? 'full' : 'partial';
@@ -45,7 +47,7 @@ function viewStatus(id) {
 }
 function buildNav() {
   const nav = $('#nav');
-  const groups = [['Overview', ['exec']], ['Trade & policy', ['agreements', 'sectors', 'product', 'country', 'rivals', 'negative']], ['Companies', ['screener', 'company', 'competitors', 'scenario', 'watchlist']], ['Research ops', ['timeline', 'quality', 'sources']]];
+  const groups = [['Overview', ['exec']], ['Trade & policy', ['agreements', 'deals', 'sectors', 'product', 'country', 'rivals', 'negative']], ['Companies', ['screener', 'company', 'competitors', 'scenario', 'watchlist']], ['Research ops', ['timeline', 'quality', 'sources']]];
   const title = { full: 'implemented with data', partial: 'partly implemented: some sections await research', pending: 'awaiting research data' };
   nav.innerHTML = groups.map(([g, ids]) => `<div class="nav-sep">${esc(g)}</div>` + ids.map((id) => {
     const v = VIEWS.find((x) => x.id === id); const s = viewStatus(id);

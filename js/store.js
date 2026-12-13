@@ -33,3 +33,16 @@ export function wireStars(root) {
     b.title = `${on ? 'Remove from' : 'Add to'} watchlist`;
   });
 }
+
+// "Request 5-year model" shortlist (Deal explorer). Per browser; copied to chat by the owner.
+const KEY_SL = 'fta.shortlist5y.v1';
+export const shortlist = {
+  all() { const v = read(KEY_SL, []); return Array.isArray(v) ? v : []; },
+  has(isin) { return this.all().some((x) => x.isin === isin); },
+  set(item, on) {
+    const a = this.all().filter((x) => x.isin !== item.isin);
+    if (on) a.push({ ...item, added: new Date().toISOString().slice(0, 10) });
+    write(KEY_SL, a); return on;
+  },
+  clear() { write(KEY_SL, []); },
+};
