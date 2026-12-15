@@ -38,18 +38,18 @@ export async function render(host) {
     if (st.conf) w.push(`confidence = ${D.lit(st.conf)}`);
     if (st.liquid) w.push('liquid');
     const gain = st.view === 'gain';
-    w.push(gain ? 'combined_pct_mcap is not null' : 'us_nodeal_pct_mcap is not null');
+    w.push(gain ? 'combined_pct_mcap is not null' : 'us_deal_pct_mcap is not null');
     const where = `where ${w.join(' and ')}`;
     total = (await D.q1(`select count(*) n from company_summary ${where}`))?.n || 0;
-    const rows = await D.q(`select * from company_summary ${where} order by ${gain ? 'combined_pct_mcap desc' : 'us_nodeal_pct_mcap asc'}, company limit ${st.shown}`);
+    const rows = await D.q(`select * from company_summary ${where} order by ${gain ? 'combined_pct_mcap desc' : 'us_deal_pct_mcap asc'}, company limit ${st.shown}`);
     host.querySelector('#cl-note').textContent = gain
       ? `${total.toLocaleString('en-IN')} companies, ranked by the combined FY31 effect of all trade deals plus India’s price position against rivals in the US, as a share of market cap. Negative means the US effect outweighs the deals.`
-      : `${total.toLocaleString('en-IN')} companies, ranked by the FY31 loss from US tariffs if there is no US deal, as a share of market cap.`;
+      : `${total.toLocaleString('en-IN')} companies, ranked by the FY31 effect of US tariffs under the interim US deal (17%), as a share of market cap. Small text: the effect if the deal falls through (25%).`;
     host.querySelector('#cl-list').innerHTML = companyRows(rows.map((r) => (gain
       ? { ...r, driver: r.drivers_gain || r.drivers_risk || r.subsector, eff_cr: r.combined_cr, eff_pct_mcap: r.combined_pct_mcap, illiquid: isIlliquid(r.liquidity_band), item: slItem(r, 'Companies list') }
-      : { ...r, driver: r.drivers_risk || r.subsector, eff_cr: r.us_nodeal_cr, eff_pct_mcap: r.us_nodeal_pct_mcap, small: `with a US deal: ${rs(r.us_deal_cr)}`, illiquid: isIlliquid(r.liquidity_band),
-        item: slItem(r, 'Companies list: US risk', { why: r.drivers_risk, effect: r.us_nodeal_cr, pctE: r.us_nodeal_pct_ebitda, pctM: r.us_nodeal_pct_mcap }) })),
-    { model: true, effectLabel: gain ? 'Effect by FY31' : 'If no US deal', empty: 'No companies match these filters.' });
+      : { ...r, driver: r.drivers_risk || r.subsector, eff_cr: r.us_deal_cr, eff_pct_mcap: r.us_deal_pct_mcap, small: `if the deal falls through (25%): ${rs(r.us_nodeal_cr)}`, illiquid: isIlliquid(r.liquidity_band),
+        item: slItem(r, 'Companies list: US risk', { why: r.drivers_risk, effect: r.us_deal_cr, pctE: r.us_deal_pct_ebitda, pctM: r.us_deal_pct_mcap }) })),
+    { model: true, effectLabel: gain ? 'Effect by FY31' : 'With the US deal', empty: 'No companies match these filters.' });
     const more = host.querySelector('#cl-more');
     more.hidden = rows.length >= total; more.textContent = `Show ${Math.min(PAGE, total - rows.length)} more`;
   }

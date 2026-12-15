@@ -58,7 +58,7 @@ export function shortlistText() {
     const id = `${x.name || x.isin} (NSE: ${x.nse || 'n/a'}, ISIN ${x.isin})`;
     if (x.why != null || x.effect_cr != null) {
       return `${i + 1}. ${id} — why: ${x.why || 'n/a'}. FY31 trade effect about ₹${x.effect_cr ?? 'n/a'} cr EBITDA (${x.pct_ebitda ?? 'n/a'} of EBITDA, ${x.pct_mcap ?? 'n/a'} of market cap)`
-        + `${x.us_nodeal_cr != null ? `; US tariffs if no deal ₹${x.us_nodeal_cr} cr` : ''}. Confidence: ${x.confidence || 'n/a'}. Source: ${x.from || 'dashboard'}; first-pass estimate (exp-fp-v0.1, most likely scenario).`;
+        + `${x.us_deal_cr != null ? `; US tariffs with the deal ₹${x.us_deal_cr} cr` : ''}${x.us_nodeal_cr != null ? ` (if the deal falls through ₹${x.us_nodeal_cr} cr)` : ''}. Confidence: ${x.confidence || 'n/a'}. Source: ${x.from || 'dashboard'}; first-pass estimate (exp-fp-v0.1, most likely scenario).`;
     }
     return `${i + 1}. ${id} — why: ${x.deal} [${x.markets}]${x.subsector ? ` · ${x.subsector}` : ''} · FY31 extra exports ₹${x.exports_cr} cr, EBITDA impact ₹${x.ebitda_cr} cr (${x.pct_ebitda} of TTM EBITDA, ${x.pct_mcap} of mcap) · ${x.verification || 'first-pass'} · first-pass estimate, ${x.scenario}`;
   });

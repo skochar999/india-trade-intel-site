@@ -5,7 +5,9 @@ import * as D from '../data.js';
 import { esc, isNum } from '../ui.js';
 import { shortlist } from '../store.js';
 
-export const MODEL_NOTE = 'Model estimate, first pass (exposure model exp-fp-v0.1 on opportunity engine opp-v1.0). Most likely scenario = probability-weighted US outcome (S1_PW). Not yet a full 5-year model.';
+export const MODEL_NOTE = 'Model estimate, first pass (exposure model exp-fp-v0.1 on opportunity engine opp-v1.0). Most likely scenario (S1_PW) = the interim US deal at 17% (owner decision, 15 Dec 2026). Not yet a full 5-year model.';
+// Interim India–US deal (agreements.json in_us_bta, concluded 14 Dec 2026): 17% on eligible goods; final 301 rates early 2027.
+export const US_DEAL_RATE_NOTE = '17% is higher than today’s 10%, but well below the 25% threatened without a deal.';
 export const DEAL_SHORT = { in_eu_fta: 'EU', in_uk_ceta: 'UK', in_can_cepa: 'Canada', in_efta_tepa: 'EFTA', in_omn_cepa: 'Oman', in_nz_fta: 'NZ', in_aus_ecta: 'Australia', in_uae_cepa: 'UAE', us_scenarios: 'US tariffs', in_us_bta: 'US tariffs' };
 export const DEAL_ORDER = ['in_eu_fta', 'in_uk_ceta', 'in_can_cepa', 'in_efta_tepa', 'in_omn_cepa', 'in_nz_fta', 'in_aus_ecta', 'in_uae_cepa', 'us_scenarios'];
 /** agreement id -> deal page id (the US agreement maps to the US tariff page) */
@@ -60,7 +62,7 @@ export const tone = (v) => (!isNum(v) || Math.abs(v) < 1e-9 ? '' : v > 0 ? 'gain
 export function dealStage(d) {
   if (d.in_force || d.status === 'operational') return 4;
   if (d.signed) return 3;
-  if (d.status === 'negotiations_concluded') return 2;
+  if (/concluded/.test(d.status || '')) return 2;   // negotiations_concluded, interim_agreement_concluded
   return 1;
 }
 export function dealStatusText(d, signingDate) {
@@ -68,6 +70,7 @@ export function dealStatusText(d, signingDate) {
   if (st === 4) return `In force since ${dLong(d.in_force)}`;
   if (st === 3) return `Signed ${dLong(d.signed)}, not yet in force`;
   if (st === 2) {
+    if (d.deal_id === 'us_scenarios') return `Interim deal concluded ${dLong(d.concluded)}: 17% on most Indian goods; not yet signed; final rates early 2027`;
     if (signingDate) return `Concluded; signing ${dLong(signingDate)}`;
     return `Concluded, not signed${d.working_eif ? `: expected ${String(d.working_eif).slice(0, 4)}` : ''}`;
   }
@@ -75,12 +78,13 @@ export function dealStatusText(d, signingDate) {
 }
 export function dealOddsText(d) {
   if (dealStage(d) === 4) return 'Tariff cuts already applying';
+  if (d.deal_id === 'us_scenarios' && d.p24 >= 0.999) return 'Model treats the deal as certain (owner decision, 15 Dec 2026)';
   if (!isNum(d.p24)) return 'Odds not assessed';
   const p = Math.round(d.p24 * 100 / 5) * 5;
   return d.deal_id === 'us_scenarios' ? `~${p}% chance of a US deal within 2 years` : `~${p}% likely in force within 2 years`;
 }
 export function dealHeadline(d) {
-  if (d.deal_id === 'us_scenarios') return { value: usdS(d.headline_usd), cls: tone(d.headline_usd), label: 'exports lost to cheaper rivals by FY31' };
+  if (d.deal_id === 'us_scenarios') return { value: usdS(d.headline_usd), cls: tone(d.headline_usd), label: 'exports lost to cheaper rivals by FY31, with the deal' };
   return { value: usdS(d.headline_usd), cls: tone(d.headline_usd), label: dealStage(d) === 4 ? 'more exports still to come by FY31' : 'extra exports by FY31' };
 }
 const RAIL = ['Talks', 'Concluded', 'Signed', 'In force'];
@@ -108,8 +112,9 @@ export function dealCard(d, signing, { big = false } = {}) {
     <span class="dc-status">${esc(dealStatusText(d, signing[d.agreement_id]))}</span>
     ${rail(d)}
     <span class="dc-odds">${esc(dealOddsText(d))}</span>
-    <span class="dc-head ${h.cls}" title="${esc(d.deal_id === 'us_scenarios' ? `India's exports lost to rival suppliers, most likely mix of US outcomes. Total change in India's US exports including the drop in US demand: ${usdS(d.us_total_usd).replace(/<[^>]+>/g, '')}.` : dealStage(d) === 4 ? 'Effect still to come beyond what 2024 trade already shows.' : 'If the deal enters into force; not weighted by the odds.')}">${h.value}${est()}</span>
+    <span class="dc-head ${h.cls}" title="${esc(d.deal_id === 'us_scenarios' ? `India's exports lost to rival suppliers with the interim deal (17%). If the deal falls through (25%): ${usdS(d.us_nodeal_rel_usd).replace(/<[^>]+>/g, '')}. Total change in India's US exports including the drop in US demand: ${usdS(d.us_total_usd).replace(/<[^>]+>/g, '')}.` : dealStage(d) === 4 ? 'Effect still to come beyond what 2024 trade already shows.' : 'If the deal enters into force; not weighted by the odds.')}">${h.value}${est()}</span>
     <span class="dc-headl">${esc(h.label)}</span>
+    ${d.deal_id === 'us_scenarios' ? `<span class="dc-note">${esc(US_DEAL_RATE_NOTE)}</span>` : ''}
     <span class="dc-verdict">${esc(d.verdict || '')}</span>
   </a>`;
 }
@@ -129,7 +134,7 @@ export function slItem(r, from, { why, effect, pctE, pctM } = {}) {
   return {
     isin: r.isin, name: r.company, nse: r.nse_symbol || '', why: why ?? (r.drivers_gain || r.drivers_risk || r.subsector || ''),
     effect_cr: f1(effect ?? r.combined_cr), pct_ebitda: p1(pctE ?? r.combined_pct_ebitda), pct_mcap: p1(pctM ?? r.combined_pct_mcap),
-    us_nodeal_cr: f1(r.us_nodeal_cr), confidence: r.confidence || null, from,
+    us_deal_cr: f1(r.us_deal_cr), us_nodeal_cr: f1(r.us_nodeal_cr), confidence: r.confidence || null, from,
   };
 }
 export function modelBox(item) {

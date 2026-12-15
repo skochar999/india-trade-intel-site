@@ -15,5 +15,5 @@ export const SCENARIO_LABELS = {
   S1_B3: 'S1-B3: S0 + scheduled (EU 2027, EU-India FTA from EIF 2027-04-01), US status quo 10%',
   S1_B1: 'S1-B1: S1 + US excess-capacity 301 with India deal (17%)',
   S1_B2: 'S1-B2: S1 + US excess-capacity 301, no deal (25%)',
-  S1_PW: 'S1-PW: probability-weighted 0.45 B1 + 0.35 B2 + 0.20 B3',
+  S1_PW: 'S1-PW: most likely outcome. Owner weights from 15 Dec 2026: 1.0 B1 (interim US deal, 17%), 0 B2, 0 B3; before that 0.45 / 0.35 / 0.20',
 };

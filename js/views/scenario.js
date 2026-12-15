@@ -11,7 +11,8 @@ import { prefs } from '../store.js';
 export async function render(host) {
   await loadNames();
   const owner = await D.q1(`select value from assumptions where assumption_id = 'owner.us_scenario_probabilities_12m'`);
-  let base = { deal: 0.45, nodeal: 0.35, sq: 0.2 };
+  // fallback = owner decision of 15 Dec 2026 (interim US deal concluded 14 Dec: deal = 100%); the build value wins when present
+  let base = { deal: 1, nodeal: 0, sq: 0 };
   try { const o = JSON.parse(owner?.value || '{}'); base = { deal: o.deal_301_17pct ?? base.deal, nodeal: o.no_deal_301_25pct ?? base.nodeal, sq: o.status_quo_10pct ?? base.sq }; } catch { /* default */ }
   const saved = prefs.get('scen.us', null);
   const w = saved || { ...base };

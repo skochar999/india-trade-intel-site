@@ -6,7 +6,7 @@ import { esc, isNum, qs, setQS, spinner } from '../ui.js';
 import { prefs } from '../store.js';
 import { loadNames, cname } from './common.js';
 import { loadDeals, signingDates, dealCard, dealStage, dealStatusText, dealOddsText, rail, companyRows, slItem, isIlliquid,
-  usdS, rs, dLong, est, tone, DEAL_SHORT, NONE } from './simple.js';
+  usdS, rs, dLong, est, tone, DEAL_SHORT, NONE, US_DEAL_RATE_NOTE } from './simple.js';
 
 const MKT_PHRASE = { EUN: 'the EU', GBR: 'the UK', CAN: 'Canada', OMN: 'Oman', NZL: 'New Zealand', AUS: 'Australia', ARE: 'the UAE', USA: 'the US' };
 const mktPhrase = (ms) => (ms.length === 2 && ms.includes('CHE') ? 'Switzerland and Norway' : ms.map((m) => MKT_PHRASE[m] || cname(m)).join(' and '));
@@ -38,7 +38,7 @@ export async function render(host, parts) {
   host.innerHTML = `<div class="page">
     <nav class="crumb" aria-label="Breadcrumb"><a href="#/deal">Deals</a><span aria-hidden="true">/</span><span>${esc(name)}</span></nav>
     <header class="deal-head">
-      <h1 class="title">${esc(isUS ? 'US tariffs and a possible US trade deal' : d.label)}</h1>
+      <h1 class="title">${esc(isUS ? 'US tariffs and the interim US trade deal' : d.label)}</h1>
       <p class="status-line"><b>${esc(dealStatusText(d, signing[d.agreement_id]))}</b><span>${esc(dealOddsText(d))}</span>${stage < 4 && d.working_eif && !isUS ? `<span title="Working assumption of the model, not a legal date">Model assumes it applies from ${esc(dLong(d.working_eif))}</span>` : ''}</p>
       ${rail(d)}
       <div class="summary" id="dp-sum">${spinner()}</div>
@@ -46,13 +46,13 @@ export async function render(host, parts) {
     <div class="tiles" id="dp-tiles"></div>
     <section class="block" aria-labelledby="dp-h-sec">
       <div class="block-head"><h2 id="dp-h-sec">${isUS ? 'Sectors that lose most' : 'Sectors that gain most'}</h2></div>
-      <p class="block-sub">${isUS ? 'Exports lost to cheaper rivals by FY31, most likely mix of US outcomes.' : 'Extra exports by FY31 if the deal applies as modelled.'} Top 6 sectors, in US$ and ₹ crore a year.</p>
+      <p class="block-sub">${isUS ? 'Exports lost to cheaper rivals by FY31 under the interim deal (17%).' : 'Extra exports by FY31 if the deal applies as modelled.'} Top 6 sectors, in US$ and ₹ crore a year.</p>
       <div id="dp-bars">${spinner()}</div>
     </section>
     <section class="block" aria-labelledby="dp-h-co">
       <div class="block-head"><h2 id="dp-h-co">${isUS ? 'Companies that lose most' : 'Companies that gain most'}</h2>
         <label class="switch"><input type="checkbox" id="dp-liq"${liquidOnly ? ' checked' : ''}><span>Liquid only</span></label></div>
-      <p class="block-sub">${isUS ? 'Top 10 by the loss if there is no US deal, as a share of market cap; the effect with a deal is in small text.' : `Top 10 by the FY31 effect of this deal alone, as a share of market cap.`}</p>
+      <p class="block-sub">${isUS ? 'Top 10 by the FY31 effect of US tariffs under the interim deal (17%), as a share of market cap; the effect if the deal falls through (25%) is in small text.' : `Top 10 by the FY31 effect of this deal alone, as a share of market cap.`}</p>
       <div id="dp-co">${spinner()}</div>
     </section>
     <section class="block detail-block">
@@ -93,9 +93,9 @@ export async function render(host, parts) {
     const liq = liquidOnly ? 'and s.liquid' : '';
     let rows;
     if (isUS) {
-      rows = (await D.q(`select s.* from company_summary s where s.us_nodeal_cr < 0 and s.us_nodeal_pct_mcap is not null ${liq} order by s.us_nodeal_pct_mcap asc limit 10`))
-        .map((r) => ({ ...r, driver: r.drivers_risk || `US ${plainSub(r.subsector)}`, eff_cr: r.us_nodeal_cr, eff_pct_mcap: r.us_nodeal_pct_mcap, small: `with a US deal: ${rs(r.us_deal_cr)}`,
-          illiquid: isIlliquid(r.liquidity_band), item: slItem(r, 'Deal page: US tariffs', { why: r.drivers_risk, effect: r.us_nodeal_cr, pctE: r.us_nodeal_pct_ebitda, pctM: r.us_nodeal_pct_mcap }) }));
+      rows = (await D.q(`select s.* from company_summary s where s.us_deal_cr < 0 and s.us_deal_pct_mcap is not null ${liq} order by s.us_deal_pct_mcap asc limit 10`))
+        .map((r) => ({ ...r, driver: r.drivers_risk || `US ${plainSub(r.subsector)}`, eff_cr: r.us_deal_cr, eff_pct_mcap: r.us_deal_pct_mcap, small: `if the deal falls through (25%): ${rs(r.us_nodeal_cr)}`,
+          illiquid: isIlliquid(r.liquidity_band), item: slItem(r, 'Deal page: US tariffs', { why: r.drivers_risk, effect: r.us_deal_cr, pctE: r.us_deal_pct_ebitda, pctM: r.us_deal_pct_mcap }) }));
     } else {
       rows = (await D.q(`select c.isin, c.top_sub, c.dexp31_cr, c.ebitda31_cr, c.pct_ebitda, c.pct_mcap, s.* exclude (isin)
           from company_deal c join company_summary s using (isin)
@@ -104,7 +104,7 @@ export async function render(host, parts) {
           small: `extra exports ${rs(r.dexp31_cr)} a year`, illiquid: isIlliquid(r.liquidity_band),
           item: slItem(r, `Deal page: ${d.short}`, { why, effect: r.ebitda31_cr, pctE: r.pct_ebitda, pctM: r.pct_mcap }) }; });
     }
-    host.querySelector('#dp-co').innerHTML = companyRows(rows, { model: true, effectLabel: isUS ? 'If no US deal' : 'Effect by FY31', empty: liquidOnly ? 'No liquid listed company shows a gain from this deal. Untick “Liquid only” to include thinly traded names.' : 'No listed company shows a gain from this deal.' });
+    host.querySelector('#dp-co').innerHTML = companyRows(rows, { model: true, effectLabel: isUS ? 'With the US deal' : 'Effect by FY31', empty: liquidOnly ? 'No liquid listed company shows a gain from this deal. Untick “Liquid only” to include thinly traded names.' : 'No listed company shows a gain from this deal.' });
     return rows;
   }
   host.querySelector('#dp-liq').addEventListener('change', (e) => { liquidOnly = e.target.checked; prefs.set('liquidOnly', liquidOnly); companies().catch(console.error); });
@@ -116,18 +116,19 @@ export async function render(host, parts) {
   const where = mktPhrase(markets);
   let sum;
   if (isUS) {
-    sum = `There is no US trade deal yet (${esc(dealOddsText(d).replace(/^~/, 'about ').replace(/^(\w)/, (c) => c.toLowerCase()))}). In the most likely mix of outcomes India loses about ${usdS(d.headline_usd, { sign: false })} (${rs(d.headline_cr, { sign: false })}) of US exports a year to cheaper rivals by FY31${lead ? `, mostly in ${esc(lead)}` : ''}; counting the drop in US demand that hits every supplier, India’s US exports fall by ${usdS(d.us_total_usd, { sign: false })}. ${esc(d.verdict || '')}${top ? `; the hardest hit is ${esc(top.company)} (${rs(top.us_nodeal_cr)} EBITDA if no deal, ${esc(pcPlain(top.us_nodeal_pct_mcap))} of market cap)` : ''}.`;
+    sum = `An interim US trade deal was concluded on ${esc(dLong(d.concluded))}: 17% on most Indian goods, not yet signed, with final rates due in early 2027. ${esc(US_DEAL_RATE_NOTE)} With the deal, India loses about ${usdS(d.headline_usd, { sign: false })} (${rs(d.headline_cr, { sign: false })}) of US exports a year to cheaper rivals by FY31${lead ? `, mostly in ${esc(lead)}` : ''}${isNum(d.us_nodeal_rel_usd) ? ` (${usdS(d.us_nodeal_rel_usd, { sign: false })} if the deal falls through)` : ''}; counting the drop in US demand that hits every supplier, India’s US exports fall by ${usdS(d.us_total_usd, { sign: false })}. ${esc(d.verdict || '')}${top ? `; the hardest hit is ${esc(top.company)} (${rs(top.us_deal_cr)} EBITDA with the deal, ${esc(pcPlain(top.us_deal_pct_mcap))} of market cap)` : ''}.`;
   } else {
     const st = stage === 4 ? `The ${esc(name)} deal has been in force since ${esc(dLong(d.in_force))}, so the figures are the effect still to come beyond 2024 trade.`
       : stage === 2 && signing[d.agreement_id] ? `The ${esc(name)} deal is concluded and due to be signed on ${esc(dLong(signing[d.agreement_id]))}; the model assumes it applies from ${esc(dLong(d.working_eif))}.`
       : `The ${esc(name)} deal is ${stage === 3 ? 'signed' : 'concluded but not signed'}; the model assumes it applies from ${esc(dLong(d.working_eif))} (${esc(dealOddsText(d).replace(/^~/, 'about ').replace(/^(\w)/, (c) => c.toLowerCase()))}).`;
     sum = `${st} By FY31 India could export about ${usdS(d.headline_usd, { sign: false })} (${rs(d.headline_cr, { sign: false })}) more a year to ${esc(where)}${isNum(d.headline_low_usd) ? ` (range ${usdS(d.headline_low_usd, { sign: false })} to ${usdS(d.headline_high_usd, { sign: false })})` : ''}${lead ? `, led by ${esc(lead)}` : ''}. For listed companies: ${esc(lowerFirst(d.verdict || ''))}${top ? `; the largest gain is ${esc(top.company)} (about ${rs(top.ebitda31_cr)} EBITDA, ${esc(pcPlain(top.pct_mcap))} of market cap)` : ''}.`;
   }
-  host.querySelector('#dp-sum').innerHTML = `${sum} ${est()}`;
+  host.querySelector('#dp-sum').innerHTML = `${sum} ${est()}`
+    + (isUS ? '<p class="note-line">Not yet modelled: “preferential” rates on ~$30 bn of labour-intensive exports, aircraft-parts relief, auto-parts quota. Details not published; the model applies 17% to all non-exempt goods.</p>' : '');
   host.querySelector('#dp-tiles').innerHTML = (isUS ? [
-    ['Exports lost to rivals by FY31', usdS(d.headline_usd), `${rs(d.headline_cr)} a year`, tone(d.headline_usd)],
-    ['Total change in US exports', usdS(d.us_total_usd), 'includes weaker US demand for everyone', tone(d.us_total_usd)],
-    ['Listed companies hit hard', `${d.n_material ?? NONE}`, `lose &gt;5% of EBITDA if no deal · ${d.n_material_liquid ?? 0} liquid`, ''],
+    ['Exports lost to rivals by FY31, with the deal', usdS(d.headline_usd), `${rs(d.headline_cr)} a year; if the deal falls through ${usdS(d.us_nodeal_rel_usd)}`, tone(d.headline_usd)],
+    ['Total change in US exports', usdS(d.us_total_usd), 'with the deal; includes weaker US demand for everyone', tone(d.us_total_usd)],
+    ['Listed companies hit hard', `${d.n_material ?? NONE}`, `lose &gt;5% of EBITDA with the deal; ${d.n_material_liquid ?? 0} liquid`, ''],
   ] : [
     [stage === 4 ? 'More exports still to come by FY31' : 'Extra exports by FY31', usdS(d.headline_usd), `${rs(d.headline_cr)} a year`, tone(d.headline_usd)],
     ['Range', `${usdS(d.headline_low_usd, { sign: false })} – ${usdS(d.headline_high_usd, { sign: false })}`, 'low and high cases', ''],

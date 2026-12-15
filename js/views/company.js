@@ -258,11 +258,11 @@ function summaryCard(c, { s }, aud) {
     : 'India-made exports: no estimate.';
   const fta = !isNum(s.fta_cr) ? 'Trade-deal effect not estimated' : Math.abs(s.fta_cr) < 0.05 ? 'Trade deals barely change EBITDA by FY31'
     : `Trade deals ${s.fta_cr > 0 ? 'add' : 'take away'} about ${rs(Math.abs(s.fta_cr), { sign: false })} of EBITDA by FY31${isNum(s.fta_pct_ebitda) ? ` (${pc(Math.abs(s.fta_pct_ebitda), { sign: false })} of EBITDA)` : ''}`;
-  const us = !isNum(s.us_nodeal_cr) ? 'the US effect is not estimated' : Math.abs(s.us_nodeal_cr) < 0.05 ? 'US tariffs barely affect it'
-    : `US tariffs ${s.us_nodeal_cr < 0 ? 'cost' : 'add'} about ${rs(Math.abs(s.us_nodeal_cr), { sign: false })} if there is no US deal${isNum(s.us_deal_cr) ? ` (${rs(Math.abs(s.us_deal_cr), { sign: false })} with a deal)` : ''}`;
+  const us = !isNum(s.us_deal_cr) ? 'the US effect is not estimated' : Math.abs(s.us_deal_cr) < 0.05 ? 'US tariffs barely affect it under the interim US deal'
+    : `US tariffs ${s.us_deal_cr < 0 ? 'cost' : 'add'} about ${rs(Math.abs(s.us_deal_cr), { sign: false })} with the interim US deal (17%)${isNum(s.us_nodeal_cr) ? `, ${rs(Math.abs(s.us_nodeal_cr), { sign: false })} if the deal falls through (25%)` : ''}`;
   const tiles = [
     ['Gain from trade deals', 'EBITDA by FY31', rs(s.fta_cr), `${pc(s.fta_pct_ebitda)} of EBITDA, ${pc(s.fta_pct_mcap)} of market cap`, tone(s.fta_cr)],
-    ['Loss if no US deal', 'EBITDA by FY31', rs(s.us_nodeal_cr), `${pc(s.us_nodeal_pct_ebitda)} of EBITDA; with a deal ${rs(s.us_deal_cr)}`, tone(s.us_nodeal_cr)],
+    ['US tariff effect (with the deal)', 'EBITDA by FY31', rs(s.us_deal_cr), `${pc(s.us_deal_pct_ebitda)} of EBITDA; if the deal falls through (25%): ${rs(s.us_nodeal_cr)}`, tone(s.us_deal_cr)],
     ['Combined effect', 'share of market cap', pc(s.combined_pct_mcap), `deals plus US price position against rivals: ${rs(s.combined_cr)} EBITDA`, tone(s.combined_pct_mcap)],
   ];
   return `<section class="co-card">
@@ -292,13 +292,13 @@ async function summaryTables(host, isin, { s, deals }) {
   const dl = host.querySelector('#g-deals');
   if (dl) {
     const rows = deals.map((r) => ({ ...r, deal: DEAL_SHORT[r.deal_id] || r.deal_id, sub: String(r.top_sub || '').split(' (')[0] }));
-    if (s && isNum(s.us_nodeal_cr)) {
-      rows.push({ deal: 'US, no deal', ebitda31_cr: s.us_nodeal_cr, pct_ebitda: s.us_nodeal_pct_ebitda, pct_mcap: s.us_nodeal_pct_mcap, note: 'branch B2' });
-      rows.push({ deal: 'US, with deal', ebitda31_cr: s.us_deal_cr, pct_ebitda: s.ebitda_ttm_cr > 0 && isNum(s.us_deal_cr) ? 100 * s.us_deal_cr / s.ebitda_ttm_cr : null, pct_mcap: s.us_deal_pct_mcap, note: 'branch B1' });
+    if (s && isNum(s.us_deal_cr)) {
+      rows.push({ deal: 'US, with the interim deal (17%)', ebitda31_cr: s.us_deal_cr, pct_ebitda: s.us_deal_pct_ebitda, pct_mcap: s.us_deal_pct_mcap, note: 'branch B1; the model case since 15 Dec 2026' });
+      rows.push({ deal: 'US, if the deal falls through (25%)', ebitda31_cr: s.us_nodeal_cr, pct_ebitda: s.us_nodeal_pct_ebitda, pct_mcap: s.us_nodeal_pct_mcap, note: 'branch B2, sensitivity' });
       rows.push({ deal: 'US, price position vs rivals only', ebitda31_cr: s.usrel_cr, pct_ebitda: s.ebitda_ttm_cr > 0 && isNum(s.usrel_cr) ? 100 * s.usrel_cr / s.ebitda_ttm_cr : null, pct_mcap: isNum(s.usrel_cr) && isNum(s.k_pct_per_cr) ? s.usrel_cr * s.k_pct_per_cr : null, note: 'included in the combined effect' });
     }
     table(dl, [
-      { k: 'deal', l: 'Deal / market', f: (v, r) => (r.deal_id && r.deal_id !== 'us_scenarios' ? `<a href="#/deal/${esc(r.deal_id)}">${esc(v)}</a>` : r.deal_id === 'us_scenarios' ? `<a href="#/deal/us_scenarios">US, most likely mix</a>` : esc(v)) },
+      { k: 'deal', l: 'Deal / market', f: (v, r) => (r.deal_id && r.deal_id !== 'us_scenarios' ? `<a href="#/deal/${esc(r.deal_id)}">${esc(v)}</a>` : r.deal_id === 'us_scenarios' ? `<a href="#/deal/us_scenarios">US, interim deal (by product)</a>` : esc(v)) },
       { k: 'sub', l: 'Main product', f: (v, r) => esc(v || r.note || '') },
       { k: 'dexp31_cr', l: 'Extra exports ₹ cr', num: true, f: (v) => num(v, 1) },
       { k: 'ebitda31_cr', l: 'EBITDA ₹ cr', num: true, f: (v) => `<span class="${tone(v)}">${num(v, 1)}</span>` },
@@ -315,7 +315,7 @@ async function summaryTables(host, isin, { s, deals }) {
       <dt>Export figure</dt><dd>${rs(s.E_c_base_cr, { sign: false })} ${grade(s.E_grade)} ${basis(s.E_basis)} <span class="faint small">method: ${esc(s.E_method || 'n/a')}</span></dd>
       <dt>Checked against filings</dt><dd>${esc(s.vstatus || 'first-pass')}${s.deep_pass ? ` · deep pass ${esc(s.deep_pass)}` : ''}${s.vconf ? ` · verifier confidence ${esc(s.vconf)}` : ''}</dd>
       <dt>Model score (0–100)</dt><dd>${num(s.data_confidence, 0)} <span class="faint small">methodology s8 data-confidence score; capped at 55 in the first pass</span></dd>
-      <dt>Model</dt><dd>${esc(s.model_version || '')} run ${esc(s.run_date || '')} · most likely scenario (S1_PW) · ${s.model5y ? `5-year model ${esc(s.model5y)}` : 'no 5-year model yet'}</dd>
+      <dt>Model</dt><dd>${esc(s.model_version || '')} run ${esc(s.run_date || '')} · most likely scenario (S1_PW = interim US deal, owner 15 Dec 2026) · ${s.model5y ? `5-year model ${esc(s.model5y)}` : 'no 5-year model yet'}</dd>
       <dt>Flags</dt><dd class="small">${esc(String(s.flags || '').replace(/;/g, '; ')) || NONE}</dd>
     </dl>` : '<p class="muted">No export estimate yet, so no model confidence. The facts below carry their own grades.</p>';
   }

@@ -28,7 +28,7 @@ export async function render(host) {
     </section>
     <section class="block" aria-labelledby="h-risk">
       <div class="block-head"><h2 id="h-risk">Biggest risks</h2><a class="more" href="#/deal/us_scenarios">US tariffs</a></div>
-      <p class="block-sub">Top 10 losers from US tariffs if there is no US deal, as a share of market cap. The effect with a deal is shown in small text.</p>
+      <p class="block-sub">Top 10 losers from US tariffs under the interim US deal (17%), as a share of market cap. The effect if the deal falls through (25%) is in small text.</p>
       <div id="h-risk-list"></div>
     </section>
     <div class="two">
@@ -56,17 +56,17 @@ export async function render(host) {
     const liq = liquidOnly ? 'and liquid' : '';
     const [opp, risk] = await Promise.all([
       D.q(`select * from company_summary where combined_cr > 0 and combined_pct_mcap is not null ${liq} order by combined_pct_mcap desc limit 10`),
-      D.q(`select * from company_summary where us_nodeal_cr < 0 and us_nodeal_pct_mcap is not null ${liq} order by us_nodeal_pct_mcap asc limit 10`),
+      D.q(`select * from company_summary where us_deal_cr < 0 and us_deal_pct_mcap is not null ${liq} order by us_deal_pct_mcap asc limit 10`),
     ]);
     host.querySelector('#h-opp-list').innerHTML = companyRows(opp.map((r) => ({
       ...r, driver: r.drivers_gain || r.subsector, eff_cr: r.combined_cr, eff_pct_mcap: r.combined_pct_mcap, illiquid: isIlliquid(r.liquidity_band),
       item: slItem(r, 'Home: biggest opportunities'),
     })), { model: true, empty: 'No company shows a net gain with these filters.' });
     host.querySelector('#h-risk-list').innerHTML = companyRows(risk.map((r) => ({
-      ...r, driver: r.drivers_risk || `US ${r.subsector || ''}`, eff_cr: r.us_nodeal_cr, eff_pct_mcap: r.us_nodeal_pct_mcap, illiquid: isIlliquid(r.liquidity_band),
-      small: `with a US deal: ${rs(r.us_deal_cr)}`,
-      item: slItem(r, 'Home: biggest US-tariff risks', { why: r.drivers_risk, effect: r.us_nodeal_cr, pctE: r.us_nodeal_pct_ebitda, pctM: r.us_nodeal_pct_mcap }),
-    })), { model: true, effectLabel: 'If no US deal' });
+      ...r, driver: r.drivers_risk || `US ${r.subsector || ''}`, eff_cr: r.us_deal_cr, eff_pct_mcap: r.us_deal_pct_mcap, illiquid: isIlliquid(r.liquidity_band),
+      small: `if the deal falls through (25%): ${rs(r.us_nodeal_cr)}`,
+      item: slItem(r, 'Home: biggest US-tariff risks', { why: r.drivers_risk, effect: r.us_deal_cr, pctE: r.us_deal_pct_ebitda, pctM: r.us_deal_pct_mcap }),
+    })), { model: true, effectLabel: 'With the US deal' });
   }
   host.querySelector('#h-liq').addEventListener('change', (e) => { liquidOnly = e.target.checked; prefs.set('liquidOnly', liquidOnly); lists().catch(console.error); });
 
