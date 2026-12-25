@@ -81,6 +81,16 @@ async function calendar() {
     .map((r) => `<li><time>${dEvid(r.date)}</time><span>${label(r)}${esc(plain(r.event))}${/^(certain|high)$/.test(r.certainty || '') ? '' : ` <span class="ev-src">${/pending/.test(r.certainty || '') ? 'notice pending' : 'date may move'}</span>`} ${r.source_url ? link(r.source_url, 'source') : ''}</span></li>`).join('');
 }
 
+async function changes() {
+  if (!D.has('weekly_changes')) return '';
+  const r = await D.q('select * from weekly_changes order by kind_order, company');
+  if (!r.length) return '';
+  const n = new Set(r.map((x) => x.isin)).size;
+  return `<details class="sect" id="h-changes"><summary><span class="sect-t">What changed</span><span class="sect-h">${co(n)} since ${dEvid(r[0].since)}</span></summary>
+    <div class="sect-body"><ul class="ev-list">${r.map((x) => `<li><div class="ev-top"><a class="ev-co" href="#/company/${esc(x.isin)}">${esc(x.company)}</a><span class="ev-src">${esc(x.kind)}</span></div>
+    <p class="ev-text">${esc(x.change)} ${x.source_url ? link(x.source_url, 'source') : ''}</p></li>`).join('')}</ul></div></details>`;
+}
+
 export async function render(host) {
   const evid = D.has('company_evidence')
     ? await D.q(D.has('company_summary') ? `select s.* exclude (isin, company, nse_symbol, subsector, liquidity_band, liquid), e.* from company_evidence e left join company_summary s on s.isin = e.isin order by e.rank`
@@ -94,6 +104,7 @@ export async function render(host) {
       <p class="counts" id="h-counts">${esc(countsLine(evid))}</p>
       ${D.has('paper_portfolio') ? '<p class="pf-link"><a href="#/portfolio">Paper portfolio (price momentum, not deal evidence)</a></p>' : ''}
     </header>
+    ${await changes()}
     ${evid.length ? threeLists(evid) : ''}
     <section class="block" id="h-sectors" aria-labelledby="h-sec">
       <div class="block-head"><h2 id="h-sec">Sectors gaining share</h2></div>

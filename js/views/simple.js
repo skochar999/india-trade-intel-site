@@ -181,7 +181,7 @@ export function conf(level, reason) {
   const n = CONF_DOTS[level] || 0;
   return `<span class="conf conf-${(level || 'none').toLowerCase()}" title="${esc(reason || '')}"><i aria-hidden="true">${'●'.repeat(n)}${'○'.repeat(3 - n)}</i>${esc(level || 'n/a')}</span>`;
 }
-export const CONF_HELP = 'High = deep research pass done, or an audited export figure checked against filings. Medium = checked against the latest annual report. Low = first-pass estimate, older research or weak evidence.';
+export const CONF_HELP = 'High = deep research pass done, or an audited export figure checked against filings, with at least part of the country split disclosed. Medium = checked against the latest annual report. Low = first-pass estimate, older research or weak evidence.';
 
 // ---------------------------------------------------------------- "Model this"
 export function slItem(r, from, { why, effect, pctE, pctM } = {}) {
