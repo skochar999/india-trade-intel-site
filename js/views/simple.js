@@ -2,7 +2,7 @@
 // deal status wording, confidence badges and the company row list with its "Model this" checkbox.
 // Technical labels (scenario ids, model versions) live only in tooltips here.
 import * as D from '../data.js';
-import { esc, isNum } from '../ui.js';
+import { esc, isNum, link } from '../ui.js';
 import { shortlist } from '../store.js';
 
 export const MODEL_NOTE = 'Model estimate, first pass (exposure model exp-fp-v0.1 on opportunity engine opp-v1.0). Most likely scenario (S1_PW) = the interim US deal at 17% (owner decision, 15 Dec 2026). Not yet a full 5-year model.';
@@ -119,6 +119,62 @@ export function dealCard(d, signing, { big = false } = {}) {
   </a>`;
 }
 
+/** One-glance deal card for Home: name, stage, status and headline only. */
+export function dealMini(d, signing) {
+  const h = dealHeadline(d);
+  const us = d.deal_id === 'us_scenarios';
+  return `<a class="deal-card mini${us ? ' us' : ''}" href="#/deal/${esc(d.deal_id)}">
+    <span class="dc-name">${us ? 'US tariffs' : esc(d.short)}</span>${rail(d)}
+    <span class="dc-status">${esc(dealStatusText(d, signing[d.agreement_id]))}</span>
+    <span class="dc-headl"><b class="${h.cls}">${h.value}</b>${est()} ${esc(h.label)}</span>
+  </a>`;
+}
+
+// ---------------------------------------------------------------- evidence from filings
+/** group in the data -> [filter name, also the badge when the data has no status_label; one-sentence meaning; style] */
+export const EVIDENCE = {
+  proven: ['Showing in results', 'Its results show a gain, and it names a trade deal as a cause.', 'good'],
+  expected: ['Expected, with specifics', 'It expects a gain from a trade deal and gives specifics.', 'soft'],
+  interest: ['Only enquiries so far', 'It mentions interest or hopes linked to a trade deal, but no orders or numbers.', 'note'],
+  other_growth: ['Growing for other reasons', 'It shows good signs, but none firmly linked to a trade deal.', 'plain'],
+  mixed: ['Mixed picture', 'It shows good and bad signs, with no clear direction.', 'warn'],
+  no_evidence: ['No useful evidence', 'We read its filings and found nothing useful about trade deals.', 'plain'],
+  weakening: ['Getting worse', 'Its recent filings show more bad signs than good ones.', 'bad'],
+};
+export const UNREAD = 'Filings not read yet';
+const tag = (t, cls, title = '') => `<span class="ev-tag ev-${cls}"${title ? ` title="${esc(title)}"` : ''}>${esc(t)}</span>`;
+const CHANNEL = { import_side: 'Gains from cheaper imports', supplier_to_exporter: 'Supplies exporters' };
+/** Channel in words. The import label is a gain, so it is shown only when the evidence points to one
+    (a company hurt by cheap imports carries the same channel code). */
+export const channelText = (r) => (r?.channel === 'import_side' && !['proven', 'expected', 'interest'].includes(r.grp) ? '' : CHANNEL[r?.channel] || '');
+/** r = row with grp, status_label, mixed, channel. The badge text comes from the data (status_label). */
+export function evBadge(r) {
+  const { grp, mixed, status_label: label } = r || {};
+  const e = EVIDENCE[grp];
+  if (!e) return tag(UNREAD, 'none');
+  const ch = channelText(r);
+  return tag(label || e[0], e[2], e[1]) + (mixed && grp !== 'mixed' ? ` ${tag('Mixed picture', 'warn', 'It also shows signs pointing the other way.')}` : '') + (ch ? ` ${tag(ch, 'plain')}` : '');
+}
+/** Price test label -> words. It compares the price move with the small modelled gain; it cannot show why the price moved. */
+export const PRICED = { mostly: 'Price already up a lot', partly: 'Price already up a lot', 'not priced': 'Price hasn’t moved up', unclear: 'Price gives no clear answer' };
+/** '2026-11-16', '2026-11', 'FY26 AR', 'Q2FY27 call', '2027-02 to 2027-03' -> plain words (escaped) */
+export function dEvid(s) {
+  if (!s) return 'date not given';
+  const r = String(s).match(/^(\d{4}-\d{2}(?:-\d{2})?) to (\d{4}-\d{2}(?:-\d{2})?)$/);
+  if (r) return `${dLong(r[1]).replace(r[1].slice(0, 4) === r[2].slice(0, 4) ? / \d{4}$/ : /$^/, '')} to ${dLong(r[2])}`;
+  return dLong(String(s).replace(/ AR$/, ' annual report').replace(/^(Q\d)(FY)/, '$1 $2'));
+}
+export const evSource = (r) => `<span class="ev-src">${dEvid(r.headline_date)}${r.headline_url ? `, ${link(r.headline_url, 'source')}` : ''}</span>`;
+/** SQL: every company with an export estimate or a filing read, with both sets of columns */
+export function companyBase() {
+  if (!D.has('company_evidence')) return "(select *, null::varchar grp, null::varchar status_label, null::varchar channel, null::int rank, false mixed, null::varchar headline, null::varchar headline_date, null::varchar headline_url from company_summary)";
+  if (!D.has('company_summary')) return '(select *, null::varchar sector, null::varchar confidence, null::double combined_pct_mcap, null::double us_deal_pct_mcap from company_evidence)';
+  return `(select s.* replace (coalesce(s.isin, e.isin) as isin, coalesce(s.company, e.company) as company, coalesce(s.nse_symbol, e.nse_symbol) as nse_symbol,
+      coalesce(s.liquidity_band, e.liquidity_band) as liquidity_band, coalesce(s.liquid, e.liquid) as liquid, coalesce(s.subsector, e.subsector) as subsector),
+      e.grp, e.status_label, e.channel, e.rank, e.net, e.mixed, e.headline, e.headline_date, e.headline_url
+    from company_summary s full join company_evidence e on s.isin = e.isin)`;
+}
+
 // ---------------------------------------------------------------- confidence
 const CONF_DOTS = { High: 3, Medium: 2, Low: 1 };
 export function conf(level, reason) {
@@ -150,15 +206,15 @@ export function modelButton(item) {
  * rows: [{isin, company, nse_symbol, driver, eff_cr, eff_pct_mcap, eff_pct_ebitda, small (html), confidence, confidence_reason, item}]
  * The effect is a model output and always carries "est.".
  */
-export function companyRows(rows, { model = false, empty = 'No companies match.', effectLabel = 'Effect by FY31' } = {}) {
+export function companyRows(rows, { model = false, empty = 'No companies match.', effectLabel = 'Effect by FY31', driverLabel = 'What drives it' } = {}) {
   if (!rows.length) return `<p class="empty">${esc(empty)}</p>`;
   return `<div class="co-list${model ? ' with-model' : ''}" role="table" aria-label="Companies">
-    <div class="co-row co-headrow" role="row"><span role="columnheader">Company</span><span role="columnheader">What drives it</span><span role="columnheader" class="r">${esc(effectLabel)}</span><span role="columnheader" title="${esc(CONF_HELP)}">Confidence</span>${model ? '<span role="columnheader" class="sr">Shortlist</span>' : ''}</div>
+    <div class="co-row co-headrow" role="row"><span role="columnheader">Company</span><span role="columnheader">${esc(driverLabel)}</span><span role="columnheader" class="r">${esc(effectLabel)}</span><span role="columnheader" title="${esc(CONF_HELP)}">Confidence</span>${model ? '<span role="columnheader" class="sr">Shortlist</span>' : ''}</div>
     ${rows.map((r) => `<div class="co-row" role="row">
       <span class="co-name" role="cell"><a href="#/company/${esc(r.isin)}">${esc(r.company)}</a><small>${esc(r.nse_symbol || '')}${r.illiquid ? ' · <span title="Hard to trade ₹2 cr within 60 days">thinly traded</span>' : ''}</small></span>
-      <span class="co-driver" role="cell">${esc(r.driver || '–')}</span>
-      <span class="co-eff" role="cell"><b class="${tone(r.eff_cr)}">${rs(r.eff_cr)} <small>EBITDA</small></b><span class="${tone(r.eff_pct_mcap)}">${pc(r.eff_pct_mcap)} of mcap${est()}</span>${r.small ? `<small class="co-small">${r.small}</small>` : ''}</span>
-      <span class="co-conf" role="cell">${conf(r.confidence, r.confidence_reason)}</span>
+      <span class="co-driver" role="cell">${r.driverHtml || esc(r.driver || '–')}</span>
+      <span class="co-eff" role="cell">${!isNum(r.eff_cr) ? '<span class="none">not estimated</span>' : `<b class="${tone(r.eff_cr)}">${rs(r.eff_cr)} <small>EBITDA</small></b><span class="${tone(r.eff_pct_mcap)}">${pc(r.eff_pct_mcap)} of mcap${est()}</span>`}${r.small ? `<small class="co-small">${r.small}</small>` : ''}</span>
+      <span class="co-conf" role="cell">${r.confidence ? conf(r.confidence, r.confidence_reason) : '<span class="none">–</span>'}</span>
       ${model ? `<span class="co-model" role="cell">${modelBox(r.item)}</span>` : ''}
     </div>`).join('')}
   </div>`;

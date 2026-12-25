@@ -3,7 +3,7 @@ import * as D from '../data.js';
 import { esc, table, int, num, pctRaw, NA, NA_LONG, cr, crN, status, txt, grade, basis, link, linkify, date, progress, card, kpi, est } from '../ui.js';
 import { starBtn, wireStars } from '../store.js';
 import { isNum } from '../ui.js';
-import { rs, pc, tone, conf, est as estS, modelButton, slItem, isIlliquid, DEAL_SHORT, CONF_HELP, NONE } from './simple.js';
+import { rs, pc, tone, conf, est as estS, modelButton, slItem, isIlliquid, DEAL_SHORT, CONF_HELP, NONE, EVIDENCE, UNREAD, evBadge, PRICED, dEvid, dLong } from './simple.js';
 import { IMPORTER_NAMES } from '../config.js';
 
 const MEASURE = {
@@ -49,6 +49,7 @@ export async function render(host, parts) {
     <header class="page-head co-head"><h1 class="title">${esc(c.company_name)}</h1>${starBtn(c.isin, c.company_name)}
       <p class="co-meta">${esc([c.nse_symbol ? 'NSE: ' + c.nse_symbol : '', c.bse_code ? 'BSE: ' + c.bse_code : '', sm.s?.sector || c.sector || '', isNum(c.mcap_cr) ? 'market cap ₹' + Math.round(c.mcap_cr).toLocaleString('en-IN') + ' cr' : '', updated ? 'updated ' + updated : ''].filter(Boolean).join(' · '))}${sm.s && isIlliquid(sm.s.liquidity_band) ? ' · <span title="A ₹2 cr position would take more than 60 days to trade">thinly traded</span>' : ''}</p></header>
     ${aud && /material/.test(aud.verdict) && !(sm.s && sm.s.vstatus !== 'first-pass') ? `<div class="banner bad">Audit 11 Dec 2026: <b>${esc(aud.verdict)}</b> — ${esc(aud.verdict_note || '')}</div>` : ''}
+    ${await evidenceBlock(isin)}
     ${summaryCard(c, sm, aud)}
     <details class="sect" id="cs-exports"><summary><span class="sect-t">Exports &amp; markets</span><span class="sect-h">Where the India-made exports go, with every source row</span></summary><div class="sect-body"><div class="grid">
       <section class="card span-12"><h2>India-made exports by market (model base)${est('Company export base split across markets by the exposure model (exp-fp-v0.1); method per row.')}<span class="asof">FY26 base, ₹ crore</span></h2><div id="g-mkt"></div></section>
@@ -129,7 +130,7 @@ export async function render(host, parts) {
 
 // Any other per-company table in the core bundle (e.g. tables added by later research phases) is rendered generically,
 // with grade/basis badges and source links recognised by column name.
-const HANDLED = new Set(['company_verification', 'companies', 'valuations', 'company_geo_revenue', 'v_company_geo_current', 'company_audit', 'company_capacity', 'company_customers',
+const HANDLED = new Set(['company_evidence', 'evidence_items', 'company_buyers', 'paper_portfolio', 'company_verification', 'companies', 'valuations', 'company_geo_revenue', 'v_company_geo_current', 'company_audit', 'company_capacity', 'company_customers',
   'company_signals', 'company_products', 'company_financials', 'plants', 'subsidiaries', 'projections', 'theses', 'screen_register', 'v_company_screen']);
 async function extraTables(el, isin) {
   const sets = Object.values(D.manifest.datasets).filter((d) => d.bundles[0] === 'core' && d.rows > 0 && d.columns?.includes('isin') && !HANDLED.has(d.name));
@@ -241,6 +242,33 @@ async function verification(el, isin) {
 }
 
 // ---------------------------------------------------------------- top card (plain language) + the tables it summarises
+// ---------------------------------------------------------------- evidence from filings (top of the page)
+const SIGN = { positive: ['Good sign', 'gain'], negative: ['Bad sign', 'loss'], neutral: ['Neutral', ''] };
+async function evidenceBlock(isin) {
+  const id = D.lit(isin);
+  const [e, items, buyers] = await Promise.all([
+    D.has('company_evidence') ? D.q1(`select * from company_evidence where isin = ${id}`) : null,
+    D.has('evidence_items') ? D.q(`select * from evidence_items where isin = ${id} order by sort_date desc nulls last, strength desc`) : [],
+    D.has('company_buyers') ? D.q(`select buyer from company_buyers where isin = ${id} order by buyer`) : [],
+  ]);
+  const tested = e && (await D.q1('select count(priced_label) n from company_evidence')).n > 0;
+  const facts = [];
+  if (e) {
+    if (e.main_risk) facts.push(['Main risk', esc(e.main_risk)]);
+    if (e.next_check) facts.push(['Check next', `${esc(e.next_check)} <span class="ev-src">${e.next_check_date ? `by ${dLong(e.next_check_date)}` : 'date not given'}</span>`]);
+    if (['yes', 'partly', 'no'].includes(e.india_made)) facts.push(['Made in India?', { yes: 'Yes', partly: 'Partly', no: 'No' }[e.india_made]]);
+    facts.push(['Share price', `${esc(PRICED[e.priced_label] || (tested ? 'Not price-tested' : 'Price test not finished yet'))}${e.priced_label ? ' <span class="ev-src">measured against the Nifty 500; it does not show why the price moved</span>' : ''}`]);
+  }
+  if (buyers.length) facts.push(['Buyers', `${esc(buyers.map((b) => b.buyer).join(', '))} <span class="ev-src">from their published factory lists; a match may be a third-party factory, and the lists do not show order size</span>`]);
+  const ev = e && EVIDENCE[e.grp];
+  return `<section class="co-card ev-card" id="co-evidence" aria-labelledby="h-ev">
+    <div class="ev-head"><h2 id="h-ev">Evidence</h2>${evBadge(e)}</div>
+    <p class="co-para">${ev ? `${esc(ev[1])}${e.mixed && e.grp !== 'mixed' ? ' It also shows signs pointing the other way.' : ''}` : `${UNREAD}. The tariff estimate below does not depend on them.`}</p>
+    ${e?.status_note ? `<p class="ev-note-text">${esc(e.status_note)}</p>` : ''}
+    ${items.length ? `<ol class="ev-items">${items.map((x) => { const [w, c] = SIGN[x.direction] || SIGN.neutral; return `<li><span class="ev-when">${dEvid(x.date)}<b class="${c}">${w}</b></span><span>${esc(x.claim)}${x.note ? ` <span class="ev-src">Our check: ${esc(x.note)}.</span>` : ''} ${x.source_url ? link(x.source_url, 'Source') : ''}</span></li>`; }).join('')}</ol>` : ''}
+    ${facts.length ? `<dl class="ev-facts">${facts.map(([k, v]) => `<div><dt>${k}</dt><dd>${v}</dd></div>`).join('')}</dl>` : ''}
+  </section>`;
+}
 async function summaryData(isin) {
   const s = D.has('company_summary') ? await D.q1(`select * from company_summary where isin = ${D.lit(isin)}`) : null;
   const deals = D.has('company_deal') ? await D.q(`select * from company_deal where isin = ${D.lit(isin)} order by ebitda31_cr desc`) : [];

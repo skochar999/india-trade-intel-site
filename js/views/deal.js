@@ -2,7 +2,7 @@
 // sentence built from the data, the sectors that gain most (bar chart), the companies that gain most, and the full
 // Deal explorer tables behind "Show full detail".
 import * as D from '../data.js';
-import { esc, isNum, qs, setQS, spinner } from '../ui.js';
+import { esc, isNum, qs, setQS, spinner, link } from '../ui.js';
 import { prefs } from '../store.js';
 import { loadNames, cname } from './common.js';
 import { loadDeals, signingDates, dealCard, dealStage, dealStatusText, dealOddsText, rail, companyRows, slItem, isIlliquid,
@@ -44,6 +44,7 @@ export async function render(host, parts) {
       <div class="summary" id="dp-sum">${spinner()}</div>
     </header>
     <div class="tiles" id="dp-tiles"></div>
+    ${d.deal_id === 'in_uk_ceta' ? await ukTakeup() : ''}
     <section class="block" aria-labelledby="dp-h-sec">
       <div class="block-head"><h2 id="dp-h-sec">${isUS ? 'Sectors that lose most' : 'Sectors that gain most'}</h2></div>
       <p class="block-sub">${isUS ? 'Exports lost to cheaper rivals by FY31 under the interim deal (17%).' : 'Extra exports by FY31 if the deal applies as modelled.'} Top 6 sectors, in US$ and ₹ crore a year.</p>
@@ -145,6 +146,22 @@ export async function render(host, parts) {
   }
   btn.addEventListener('click', () => showFull(body.hidden).catch((e) => { console.error(e); body.innerHTML = `<p class="empty">${esc(e.message)}</p>`; }));
   if (qs().get('full') === '1') await showFull(true);
+}
+/** Actual use of the UK deal, by month, on lines where the deal is the only way to a lower duty. */
+async function ukTakeup() {
+  if (!D.has('uk_takeup')) return '';
+  const rows = (await D.q('select * from uk_takeup order by period')).filter((r) => isNum(r.pur_e3_fta_only_lines));
+  if (!rows.length) return '';
+  const m = (v) => `£${Math.round(v / 1e6).toLocaleString('en-GB')}m`;
+  const f = rows[0], l = rows.at(-1), pct = (r) => `${(100 * r.pur_e3_fta_only_lines).toFixed(0)}%`;
+  return `<section class="block" id="uk-takeup" aria-labelledby="dp-h-use">
+    <div class="block-head"><h2 id="dp-h-use">How much the deal is being used</h2></div>
+    <p class="block-sub">${rows.length > 1 ? `Use went from ${pct(f)} in ${dLong(f.period)} to ${pct(l)} in ${dLong(l.period)}.` : `Use was ${pct(l)} in ${dLong(l.period)}.`}</p>
+    <ul class="hbars">${rows.map((r) => `<li><span class="hb-name">${dLong(r.period)}</span>
+      <span class="hb-track"><span class="hb-fill" style="width:${(100 * r.pur_e3_fta_only_lines).toFixed(1)}%"></span></span>
+      <span class="hb-val">${(100 * r.pur_e3_fta_only_lines).toFixed(1)}% <small>${m(r.e3_used_gbp)} of ${m(r.e3_dutiable_gbp)}</small></span></li>`).join('')}</ul>
+    <p class="hint">Share, by value, of UK imports from India that claimed the deal’s lower duty. It counts only products that pay duty otherwise and have no other lower-duty scheme. The deal began on 15 Jul 2026; July is left out because the customs file does not record the deal that month. Later corrections can raise recent months. ${link('https://www.uktradeinfo.com/', 'Source: UK customs (HMRC)')}</p>
+  </section>`;
 }
 const lowerFirst = (s) => (s ? s.charAt(0).toLowerCase() + s.slice(1) : s);
 const pcPlain = (v) => (isNum(v) ? `${Math.abs(v) < 0.05 ? '<0.1' : Math.abs(v).toFixed(1)}%` : 'n/a');

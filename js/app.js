@@ -22,6 +22,7 @@ export const VIEWS = [
   { id: 'company', label: 'Company', mod: 'company', sec: 'companies', desc: 'Every fact we hold on one company, with sources.' },
   { id: 'explore', label: 'Products & markets', mod: 'explore', sec: 'explore' },
   { id: 'desk', label: 'Research desk', mod: 'desk', sec: 'desk' },
+  { id: 'portfolio', label: 'Paper portfolio', mod: 'portfolio', sec: 'home', needs: 'paper_portfolio' },   // exists only when the data does
   // research desk
   { id: 'exec', label: 'Detailed overview', mod: 'exec', desk: 'Overview', desc: 'Policy developments, catalysts, modelled top products and sectors, build log.' },
   { id: 'agreements', label: 'Agreements', mod: 'agreements', desk: 'Trade & policy', desc: 'All 30 agreements: status, dates, odds, milestones and sources.' },
@@ -82,7 +83,7 @@ async function route() {
   const hash = location.hash && location.hash.startsWith('#/') ? location.hash : '#/home';
   const [path] = hash.slice(2).split('?');
   const parts = path.split('/').map((x) => { try { return decodeURIComponent(x); } catch { return x; } });
-  const v = VIEWS.find((x) => x.id === parts[0]) || VIEWS[0];
+  const v = VIEWS.find((x) => x.id === parts[0] && (!x.needs || D.has(x.needs))) || VIEWS[0];
   const sec = secOf(v);
   for (const a of document.querySelectorAll('#topnav a, #botnav a, .desk-link')) {
     const on = a.dataset.sec === sec;

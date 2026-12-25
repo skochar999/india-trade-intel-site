@@ -1,52 +1,127 @@
-// Home: "What matters now". Readable in 30 seconds: deals strip, biggest opportunities, biggest risks, what is
-// coming up, and how to use the dashboard. Cards only; all detail is one click away.
+// Home, simple on top: purpose, counts, three lists of companies ranked by what their filings show, sectors where India is
+// gaining share, the deals, and what is coming up. Tariff-only model estimates sit in one collapsed section at the end.
 import * as D from '../data.js';
-import { esc } from '../ui.js';
+import { esc, isNum, link } from '../ui.js';
 import { prefs } from '../store.js';
-import { loadDeals, signingDates, dealCard, companyRows, slItem, isIlliquid, dLong, today, dealOfAgreement, DEAL_SHORT, rs, CONF_HELP } from './simple.js';
+import { loadDeals, signingDates, dealMini, dealStage, companyRows, slItem, isIlliquid, dLong, dEvid, today, dealOfAgreement, DEAL_SHORT, rs, CONF_HELP,
+  evBadge, evSource, modelBox, est } from './simple.js';
 
-export const PURPOSE = 'Which Indian listed companies gain or lose from India’s trade deals and US tariffs, by how much, and how sure we are, so you can pick names for a full 5-year model.';
+export const PURPOSE = 'Find the Indian listed companies gaining most from India’s trade deals, judged by what they report.';
+const MAX = 8;
+
+// ---------------------------------------------------------------- 1. counts, in words
+const co = (n) => `${n} ${n === 1 ? 'company' : 'companies'}`;
+function countsLine(rows) {
+  if (!rows.length) return 'We have not read any company filings in this build.';
+  const n = (g) => rows.filter((r) => r.grp === g).length;
+  const say = (k, one, many) => `${k || 'none'} ${k === 1 ? one : many}`;
+  const t = [say(n('proven'), 'shows', 'show'), say(n('expected'), 'expects', 'expect'), say(n('interest'), 'reports', 'report')];
+  const line = `${t[0]} a deal helping results, ${t[1]} a gain with specifics, ${t[2]} only enquiries.`;
+  return `We have read filings for ${co(rows.length)}. ${line.charAt(0).toUpperCase()}${line.slice(1)}`;
+}
+
+// ---------------------------------------------------------------- 2. three lists
+function evList(rows, badge, from) {
+  return `<ul class="ev-list">${rows.slice(0, MAX).map((r) => `<li>
+    <div class="ev-top"><a class="ev-co" href="#/company/${esc(r.isin)}">${esc(r.company)}</a>${badge(r)}</div>
+    <p class="ev-text" title="${esc(r.headline || '')}">${esc(r.headline || 'No single evidence line recorded.')}</p>
+    <div class="ev-foot">${evSource(r)}${isIlliquid(r.liquidity_band) ? '<span class="ev-src">thinly traded</span>' : ''}${modelBox(slItem(r, from, { why: r.headline || '' }))}</div></li>`).join('')}</ul>`;
+}
+function threeLists(rows) {
+  const by = (...g) => g.flatMap((x) => rows.filter((r) => r.grp === x));           // rows arrive in rank order
+  const gain = by('proven', 'expected', 'interest');
+  const pool = by('proven', 'expected', 'interest', 'other_growth');
+  const tested = pool.filter((r) => r.priced_label);
+  const priced = pool.filter((r) => ['mostly', 'partly'].includes(r.priced_label));      // pool order: deal evidence first
+  const worse = by('weakening').sort((a, b) => (a.net ?? 0) - (b.net ?? 0) || b.rank - a.rank);
+  const of = (a, href) => (a.length <= MAX ? '' : href ? ` <a class="ev-src" href="${href}">${MAX} of ${a.length}, see all</a>` : ` <span class="ev-src">${MAX} of ${a.length}</span>`);
+  const none = (t) => `<p class="empty">${t}</p>`;
+  const col = (id, cls, title, sub, body) => `<section class="ev-col ${cls}" id="${id}" aria-labelledby="${id}-h"><h2 id="${id}-h">${title}</h2><p class="ev-sub">${sub}</p>${body}</section>`;
+  return `<div class="ev-cols${priced.length ? '' : ' thin'}">
+    ${col('ev-gain', 'c-gain', `Gains showing or expected${of(gain, '#/companies')}`, 'Strongest evidence first.',
+      gain.length ? evList(gain, (r) => evBadge(r), 'Home: gains showing or expected') : none('No company shows or expects a gain yet.'))}
+    ${col('ev-priced', 'c-priced', `Price already up a lot${of(priced)}`, 'The rise may have nothing to do with the deals.',
+      !tested.length ? none('Price test not finished yet.')
+        : priced.length ? evList(priced, (r) => evBadge(r), 'Home: price already up a lot') : none(`None of the ${co(tested.length)} tested.`))}
+    ${col('ev-worse', 'c-worse', `Getting worse${of(worse, '#/companies?ev=weakening')}`, 'Worst first. The cause is not always a tariff or a deal.',
+      worse.length ? evList(worse, (r) => evBadge(r), 'Home: getting worse') : none('No company is getting worse.'))}
+  </div>
+  <p class="ev-more"><a href="#/companies?ev=other_growth">Growing for other reasons</a> <span class="hint">${co(by('other_growth').length)} with good signs that no trade deal explains</span></p>`;
+}
+
+// ---------------------------------------------------------------- 3. sectors gaining share
+const MON = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+/** '2026-08..2026-10' -> 'Aug to Oct 2026' */
+function months(s) { const m = String(s || '').match(/^(\d{4})-(\d{2})\.\.(\d{4})-(\d{2})$/); return m ? `${MON[+m[2] - 1]}${m[1] === m[3] ? '' : ` ${m[1]}`} to ${MON[+m[4] - 1]} ${m[3]}` : esc(s); }
+const gr = (v) => (isNum(v) ? `<span class="${v > 0 ? 'gain' : v < 0 ? 'loss' : ''}">${v < 0 ? '−' : '+'}${Math.abs(100 * v).toFixed(0)}%</span>` : '<span class="none">–</span>');
+const sh = (v) => (isNum(v) ? `${(100 * v).toFixed(1)}%` : '–');
+async function sectors(euLive) {
+  const rows = D.has('sector_momentum') ? await D.q('select * from sector_momentum where india_share_change_pp > 0 order by india_share_change_pp desc') : [];
+  if (!rows.length) return '<p class="empty">No clear sector gains in this build.</p>';
+  const tab = (imp, name) => {
+    const a = rows.filter((r) => r.importer === imp);
+    return `<div class="mom-box"><h3>${name}</h3>${a.length ? `<table class="mom"><thead><tr><th scope="col">Sector</th><th scope="col">India</th><th scope="col">Rivals</th><th scope="col">India’s share</th></tr></thead><tbody>${a.map((r) => `<tr>
+      <th scope="row">${esc(r.subsector)}<small>${r.currency === 'EUR' ? '€' : '£'}${Math.round(r.india_value_local / 1e6)}m from India</small></th><td>${gr(r.india_value_growth)}</td><td>${gr(r.rivals_combined_growth)}</td><td>${sh(r.india_share_prior)} to <b>${sh(r.india_share)}</b></td></tr>`).join('')}</tbody></table>` : '<p class="empty">No clear gains.</p>'}</div>`;
+  };
+  return `<p class="block-sub">Growth in import value, ${months(rows[0].months_used)} against ${months(rows[0].months_prior)}.${euLive ? '' : ' The EU deal is not in force yet, so EU gains are not from the deal.'}</p>
+    <div class="mom-two">${tab('EUN', 'EU')}${tab('GBR', 'UK')}</div>
+    <p class="hint">Rivals are China, Vietnam, Bangladesh, Turkey, Pakistan, Indonesia, Thailand, Sri Lanka and Cambodia together. Sectors where one month or one product drives the change are left out. The UK deal began on 15 Jul 2026, but these figures do not prove it caused the UK gains.</p>`;
+}
+
+// ---------------------------------------------------------------- 5. coming up
+const WHO = { 'UK CETA': 'UK deal', 'India-EU FTA': 'EU deal', 'EU GSP': 'EU duties', 'EU CBAM': 'EU carbon charge', 'UK CBAM': 'UK carbon charge', 'US s301 excess capacity': 'US tariffs', 'US s301 forced labour': 'US tariffs' };
+const plain = (t) => [[/ under Reg\. \d+\/\d+/g, ''], [/EU GSP scheme/g, 'EU scheme of lower duties for developing countries'], [/India loses EU GSP on/g, 'India loses lower EU duties on'],
+  [/^UK CETA second annual/g, 'Second annual'], [/CBIC notification/g, 'Indian customs notice'], [/First CBAM/g, 'First carbon border charge'], [/CBAM certificate/g, 'carbon border certificate'],
+  [/s301 excess-capacity decision/g, 'US tariff decision'], [/USTR hearings/g, 'US trade office hearings'], [/\bFTA\b/g, 'trade deal']].reduce((s, [a, b]) => s.replace(a, b), String(t || '')).replace(/^./, (c) => c.toUpperCase());
+/** bold subject, left out when the event already opens with it ('EU steel ...') */
+const label = (r) => { const w = WHO[r.deal] || r.deal || ''; return !w || plain(r.event).slice(0, 3) === w.slice(0, 3) ? '' : `<b>${esc(w)}</b> `; };
+async function calendar() {
+  const now = today();
+  return (await D.q('select * from policy_calendar order by date')).filter((r) => { const end = String(r.date).split(' to ').at(-1); return end >= now.slice(0, end.length); }).slice(0, 5)
+    .map((r) => `<li><time>${dEvid(r.date)}</time><span>${label(r)}${esc(plain(r.event))}${/^(certain|high)$/.test(r.certainty || '') ? '' : ` <span class="ev-src">${/pending/.test(r.certainty || '') ? 'notice pending' : 'date may move'}</span>`} ${r.source_url ? link(r.source_url, 'source') : ''}</span></li>`).join('');
+}
 
 export async function render(host) {
-  const m = D.manifest;
+  const evid = D.has('company_evidence')
+    ? await D.q(D.has('company_summary') ? `select s.* exclude (isin, company, nse_symbol, subsector, liquidity_band, liquid), e.* from company_evidence e left join company_summary s on s.isin = e.isin order by e.rank`
+      : 'select * from company_evidence order by rank') : [];
   const [deals, signing] = await Promise.all([loadDeals(), signingDates()]);
+  const eu = deals.find((d) => d.deal_id === 'in_eu_fta');
   let liquidOnly = prefs.get('liquidOnly', true);
   host.innerHTML = `<div class="page">
     <header class="hero">
-      <p class="purpose">${esc(PURPOSE)}</p>
-      <p class="hero-meta">Data as of ${esc(dLong(m.as_of))}. Every company figure is a first-pass model estimate (marked <abbr class="est-tag" title="model estimate">est.</abbr>) until a full 5-year model exists.</p>
+      <h1 class="purpose">${esc(PURPOSE)}</h1>
+      <p class="counts" id="h-counts">${esc(countsLine(evid))}</p>
+      ${D.has('paper_portfolio') ? '<p class="pf-link"><a href="#/portfolio">Paper portfolio (price momentum, not deal evidence)</a></p>' : ''}
     </header>
+    ${evid.length ? threeLists(evid) : ''}
+    <section class="block" id="h-sectors" aria-labelledby="h-sec">
+      <div class="block-head"><h2 id="h-sec">Sectors gaining share</h2></div>
+      ${await sectors(eu && dealStage(eu) === 4)}
+    </section>
     <section class="block" aria-labelledby="h-deals">
       <div class="block-head"><h2 id="h-deals">The deals</h2><a class="more" href="#/deal">All deals</a></div>
-      ${deals.length ? `<div class="deal-strip">${deals.map((d) => dealCard(d, signing)).join('')}</div>` : '<p class="empty">Deal model output is not in this build.</p>'}
+      ${deals.length ? `<div class="deal-strip">${deals.map((d) => dealMini(d, signing)).join('')}</div>` : '<p class="empty">Deal model output is not in this build.</p>'}
     </section>
-    <div class="liq-bar"><label class="switch"><input type="checkbox" id="h-liq"${liquidOnly ? ' checked' : ''}><span>Liquid companies only</span></label><span class="hint">Liquid = a ₹2 cr position trades within about 60 days.</span></div>
-    <section class="block" aria-labelledby="h-opp">
-      <div class="block-head"><h2 id="h-opp">Biggest opportunities</h2><a class="more" href="#/companies">All companies</a></div>
-      <p class="block-sub">Top 10 by the combined FY31 effect of all trade deals plus India’s price position against rivals in the US, as a share of market cap.</p>
-      <div id="h-opp-list"></div>
+    <section class="block" aria-labelledby="h-next">
+      <div class="block-head"><h2 id="h-next">Coming up</h2><a class="more" href="#/timeline">Full timeline</a></div>
+      <ol class="events" id="h-next-list"></ol>
     </section>
-    <section class="block" aria-labelledby="h-risk">
-      <div class="block-head"><h2 id="h-risk">Biggest risks</h2><a class="more" href="#/deal/us_scenarios">US tariffs</a></div>
-      <p class="block-sub">Top 10 losers from US tariffs under the interim US deal (17%), as a share of market cap. The effect if the deal falls through (25%) is in small text.</p>
-      <p class="note-line"><b>Checked 25 Dec 2026.</b> Cut diamonds, gemstones, lab-grown stones and toys now count as exempt under the US deal. The US has not named about $8 bn of other newly exempt goods; companies that make them would lose less than shown.</p>
-      <div id="h-risk-list"></div>
-    </section>
-    <div class="two">
-      <section class="block" aria-labelledby="h-next">
-        <div class="block-head"><h2 id="h-next">Coming up</h2><a class="more" href="#/timeline">Full timeline</a></div>
-        <ol class="events" id="h-next-list"></ol>
+    <details class="sect" id="h-tariff"><summary><span class="sect-t">Tariff-only estimates</span><span class="sect-h">These count tariff savings only; they miss orders, new customers and margins.</span></summary><div class="tariff-body">
+      <div class="liq-bar"><label class="switch"><input type="checkbox" id="h-liq"${liquidOnly ? ' checked' : ''}><span>Liquid companies only</span></label><span class="hint">Liquid = a ₹2 cr position trades within about 60 days. Figures marked ${est()} are first-pass estimates.</span></div>
+      <section class="block" aria-labelledby="h-opp">
+        <div class="block-head"><h2 id="h-opp">Biggest opportunities</h2><a class="more" href="#/companies?view=gain">All companies</a></div>
+        <p class="block-sub">Top 10 by the combined FY31 effect of all trade deals plus India’s price position against rivals in the US, as a share of market cap.</p>
+        <div id="h-opp-list"></div>
       </section>
-      <section class="block how" aria-labelledby="h-how">
-        <h2 id="h-how">How to use this</h2>
-        <ol class="steps">
-          <li><b>Open a deal.</b> See its status, the odds, which sectors gain and which listed companies gain most.</li>
-          <li><b>Pick companies.</b> Open a company for a one-paragraph summary; expand sections only when you need the detail.</li>
-          <li><b>Tick “Model this”, then press “Copy shortlist”.</b> The shortlist sits in the header on every page; paste the copied text to Claude to request full 5-year models.</li>
-        </ol>
-        <p class="hint">${esc(CONF_HELP)}</p>
+      <section class="block" aria-labelledby="h-risk">
+        <div class="block-head"><h2 id="h-risk">Biggest risks</h2><a class="more" href="#/deal/us_scenarios">US tariffs</a></div>
+        <p class="block-sub">Top 10 losers from US tariffs under the interim US deal (17%), as a share of market cap. The effect if the deal falls through (25%) is in small text.</p>
+        <p class="note-line"><b>Checked 25 Dec 2026.</b> Cut diamonds, gemstones, lab-grown stones and toys now count as exempt under the US deal. The US has not named about $8 bn of other newly exempt goods; companies that make them would lose less than shown.</p>
+        <div id="h-risk-list"></div>
       </section>
-    </div>
+      <p class="hint">${esc(CONF_HELP)}</p>
+    </div></details>
   </div>`;
 
   async function lists() {
@@ -72,6 +147,8 @@ export async function render(host) {
   host.querySelector('#h-liq').addEventListener('change', (e) => { liquidOnly = e.target.checked; prefs.set('liquidOnly', liquidOnly); lists().catch(console.error); });
 
   async function events() {
+    if (D.has('policy_calendar')) { host.querySelector('#h-next-list').innerHTML = await calendar() || '<li class="empty">No dated events ahead.</li>'; return; }
+    // fallback when the policy calendar is not in the build: agreement milestones and policy measures
     const t = D.lit(today());
     const parts = [];
     if (D.has('agreement_milestones')) parts.push(`select m.date::VARCHAR d, m.agreement_id ag, a.name subj, m.event txt from agreement_milestones m join agreements a using (agreement_id) where m.date is not null and m.date >= ${t}`);
