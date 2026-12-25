@@ -11,7 +11,7 @@ export async function render(host, parts) {
       a.eif_probability_12m p12, a.eif_probability_24m p24, a.latest_development_date ldd, a.latest_development ld, a.as_of::VARCHAR as_of,
       a.sources_json,
       (select count(*) from agreement_milestones m where m.agreement_id = a.agreement_id and m.kind = 'upcoming') n_up
-    from agreements a order by case a.status when 'negotiations_concluded' then 0 when 'under_negotiation' then 1 when 'under_discussion' then 2 else 3 end, a.eif_probability_12m desc nulls last, a.name`);
+    from agreements a order by case a.status when 'signed' then 0 when 'interim_agreement_concluded' then 0 when 'negotiations_concluded' then 0 when 'under_negotiation' then 1 when 'under_discussion' then 2 else 3 end, a.eif_probability_12m desc nulls last, a.name`);
   for (const r of rows) { try { r.n_src = JSON.parse(r.sources_json || '[]').length; } catch { r.n_src = null; } delete r.sources_json; }
   const statuses = [...new Set(rows.map((r) => r.status))];
   host.innerHTML = `<div class="page-head"><h1>Trade agreement tracker</h1><span class="sub">${int(rows.length)} India agreements · as of ${esc(rows[0]?.as_of || '')} · announced/concluded/signed ≠ implemented: "in force" requires a customs/legal notification</span></div>

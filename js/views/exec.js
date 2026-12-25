@@ -11,7 +11,7 @@ export async function render(host) {
   const m = D.manifest;
   const [cnt, ag, pm] = await Promise.all([
     D.q1(`select count(*) n, count(*) filter (where screen_status = 'pending_stage_b') pend, count(*) filter (where screen_status = 'rejected_stage_a') rej from companies`),
-    D.q1(`select count(*) filter (where status = 'operational') op, count(*) filter (where status in ('under_negotiation','negotiations_concluded','under_discussion')) neg from agreements`),
+    D.q1(`select count(*) filter (where status = 'operational') op, count(*) filter (where status in ('under_negotiation','negotiations_concluded','under_discussion','signed','interim_agreement_concluded')) neg from agreements`),
     D.q1(`select count(*) filter (where status = 'in_force') inf, count(*) filter (where status = 'proposed') prop from policy_measures`),
   ]);
   const hasOpp = D.has('opp_market_total');
