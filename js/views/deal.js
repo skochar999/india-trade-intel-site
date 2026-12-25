@@ -124,7 +124,7 @@ export async function render(host, parts) {
     sum = `${st} By FY31 India could export about ${usdS(d.headline_usd, { sign: false })} (${rs(d.headline_cr, { sign: false })}) more a year to ${esc(where)}${isNum(d.headline_low_usd) ? ` (range ${usdS(d.headline_low_usd, { sign: false })} to ${usdS(d.headline_high_usd, { sign: false })})` : ''}${lead ? `, led by ${esc(lead)}` : ''}. For listed companies: ${esc(lowerFirst(d.verdict || ''))}${top ? `; the largest gain is ${esc(top.company)} (about ${rs(top.ebitda31_cr)} EBITDA, ${esc(pcPlain(top.pct_mcap))} of market cap)` : ''}.`;
   }
   host.querySelector('#dp-sum').innerHTML = `${sum} ${est()}`
-    + (isUS ? '<p class="note-line">Not yet modelled: “preferential” rates on ~$30 bn of labour-intensive exports, aircraft-parts relief, auto-parts quota. Details not published; the model applies 17% to all non-exempt goods. Its exempt list also looks too short, so these losses are probably overstated.</p>' : '');
+    + (isUS ? '<p class="note-line">Exempt in the model: goods on the published US exemption list, plus cut diamonds, gemstones, lab-grown stones and toys. Not modelled, because no list is published: about $8 bn of other newly exempt goods, lower rates on some labour-intensive goods, and the auto-parts quota. All other goods pay 17%.</p>' : '');
   host.querySelector('#dp-tiles').innerHTML = (isUS ? [
     ['Exports lost to rivals by FY31, with the deal', usdS(d.headline_usd), `${rs(d.headline_cr)} a year; if the deal falls through ${usdS(d.us_nodeal_rel_usd)}`, tone(d.headline_usd)],
     ['Total change in US exports', usdS(d.us_total_usd), 'with the deal; includes weaker US demand for everyone', tone(d.us_total_usd)],

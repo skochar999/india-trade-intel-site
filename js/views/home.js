@@ -29,7 +29,7 @@ export async function render(host) {
     <section class="block" aria-labelledby="h-risk">
       <div class="block-head"><h2 id="h-risk">Biggest risks</h2><a class="more" href="#/deal/us_scenarios">US tariffs</a></div>
       <p class="block-sub">Top 10 losers from US tariffs under the interim US deal (17%), as a share of market cap. The effect if the deal falls through (25%) is in small text.</p>
-      <p class="note-line"><b>Probably overstated.</b> Government papers suggest far more Indian goods escape the extra US tariff than this model assumes. A corrected version is being built.</p>
+      <p class="note-line"><b>Checked 25 Dec 2026.</b> Cut diamonds, gemstones, lab-grown stones and toys now count as exempt under the US deal. The US has not named about $8 bn of other newly exempt goods; companies that make them would lose less than shown.</p>
       <div id="h-risk-list"></div>
     </section>
     <div class="two">
